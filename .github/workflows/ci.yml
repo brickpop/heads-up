@@ -1,8 +1,8 @@
 # Checks every push to main and every pull request: the lint and the tests on Linux, where the
 # team works, and the app build and the tests on macOS, the platform HeadsUp ships for.
 #
-# Actions are pinned by commit, with their tag in a comment. Linux's just comes from apt,
-# unpinned (docs/RELEASE.md).
+# Actions are pinned by commit, with their tag in a comment. just is pinned too, with its
+# checksum, on both platforms (.github/scripts/install-just.sh).
 name: CI
 
 on:
@@ -26,8 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install just
-        run: sudo apt-get update && sudo apt-get install -y just
+      - name: Install just (pinned, checksum verified)
+        run: .github/scripts/install-just.sh
       - name: Cache the Swift toolchain
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -18,59 +18,74 @@ build_number := `git rev-list --count HEAD 2>/dev/null || echo 0`
 default:
     @just --list
 
+alias help := default
+
 # Installs the pinned Swift toolchain for Linux, without root. A second run does nothing.
+[group('setup')]
 setup-swift:
     tools/setup-swift.sh
 
 # Runs the core tests, then the tests of the scripts in tools/.
+[group('check')]
 test:
     tools/swift.sh test --only-use-versions-from-resolved-file --disable-automatic-resolution
     tools/test-tools.sh
 
 # Checks the project's rules (no Apple imports in the core, entitlements, Info.plist) and the formatting.
+[group('check')]
 lint:
     tools/lint.sh
     tools/swift.sh format lint --strict --recursive Package.swift Sources Tests
 
 # Builds build/HeadsUp.app, signed ad-hoc with the hardened runtime.
+[group('build')]
 [macos]
 app:
     tools/make-app.sh adhoc "{{ bundle_id }}" "{{ version }}" "{{ build_number }}"
 
+# Builds build/HeadsUp.app (macOS only).
+[group('build')]
 [linux]
 app:
     @echo "just app needs macOS. On Linux, use just test and just lint." >&2; exit 1
 
 # Builds "HeadsUp Quick", a separate debug app where one timer minute lasts 5 seconds, for quick checks.
+[group('build')]
 [macos]
 app-quick:
     tools/make-app.sh quick "{{ bundle_id }}" "{{ version }}" "{{ build_number }}"
 
+# Builds HeadsUp Quick (macOS only).
+[group('build')]
 [linux]
 app-quick:
     @echo "just app-quick needs macOS. On Linux, use just test and just lint." >&2; exit 1
 
-# The release: the core tests on this Mac's Swift alongside both builds, then build/HeadsUp.app signed with the identity
-# in $HEADSUP_SIGN_ID (the only place it is named), and build/HeadsUp.zip holding it, both verified. See
-# docs/RELEASE.md.
+# The signed release: build/HeadsUp.app and build/HeadsUp.zip, verified. See docs/RELEASE.md.
+[group('build')]
 [macos]
 build:
     tools/make-app.sh identity "{{ bundle_id }}" "{{ version }}" "{{ build_number }}"
 
+# The signed release (macOS only). See docs/RELEASE.md.
+[group('build')]
 [linux]
 build:
     @echo "just build needs macOS. On Linux, use just test and just lint." >&2; exit 1
 
-# The public release while it has no signing identity, as CI makes it: the checks of `build`
-# except the signer, then build/HeadsUp.zip holding the ad-hoc app.
+# The release CI makes while there is no signing identity: build/HeadsUp.zip with the ad-hoc app.
+[group('build')]
 [macos]
 release-adhoc:
     tools/make-app.sh adhoc-release "{{ bundle_id }}" "{{ version }}" "{{ build_number }}"
 
+# The ad-hoc public release, as CI makes it (macOS only).
+[group('build')]
 [linux]
 release-adhoc:
     @echo "just release-adhoc needs macOS. On Linux, use just test and just lint." >&2; exit 1
 
 # Prints the version the recipes build, from the latest vX.Y.Z tag.
+[group('build')]
 print-version:
     @echo "{{ version }}"

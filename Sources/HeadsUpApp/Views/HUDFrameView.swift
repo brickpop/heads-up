@@ -2,7 +2,8 @@ import AppKit
 import HeadsUpCore
 import SwiftUI
 
-/// The HUD's container: a header area, an optional body and a footer area, on the HUD
+/// The HUD's container: a header area, an optional body and a footer area, with a line under the
+/// header and, when asked, one over the footer, on the HUD
 /// material under the `--hud` tint, with rounded corners and an edge: a hairline border in light mode; in dark mode a dark
 /// outline with a faint light rim just inside it, as native dark windows have, so the HUD stands
 /// out from dark windows and a dark desktop behind it.
@@ -10,6 +11,8 @@ import SwiftUI
 /// The panel that hosts this view must be clear and non-opaque, with `hasShadow` on:
 /// macOS then draws the window shadow around the rounded material.
 struct HUDFrameView<Header: View, Content: View, Footer: View>: View {
+    /// A line on the footer area's top edge. The header area always has one on its bottom edge.
+    var footerLine = false
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
@@ -20,13 +23,18 @@ struct HUDFrameView<Header: View, Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // The lines go on the areas' edges, whatever the height of what is in them.
             header
                 .frame(maxWidth: .infinity)
                 .frame(height: HUDMetrics.headerHeight)
+                .overlay(alignment: .bottom) { Hairline() }
             content
             footer
                 .frame(maxWidth: .infinity)
                 .frame(height: HUDMetrics.footerHeight)
+                .overlay(alignment: .top) {
+                    if footerLine { Hairline() }
+                }
         }
         // The blur, with the `--hud` tint over it; one mask rounds both. The edge draws above.
         .background {

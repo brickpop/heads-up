@@ -125,16 +125,15 @@ or delete those tags. A pushed `v*` tag publishes a release, so it is the releas
 
 - GitHub actions (`actions/checkout`, `actions/cache`) are pinned by full commit, with their tag
   in a comment. To update one, take the commit of its new release tag.
-- On macOS, `just` is a pinned release whose SHA-256 is checked before it runs
+- On macOS and Linux, `just` is a pinned release whose SHA-256 is checked before it runs
   (`.github/scripts/install-just.sh`).
-- **Not pinned:** `just` on CI's Linux job comes from `apt`, at whatever version Ubuntu has that
-  day. It runs only the lint and the tests, never the release.
 - The runners' images (Xcode, Swift, the OS) are GitHub's, and change when GitHub updates them.
 
 ## Other builds
 
-- `just app`: the same app signed ad-hoc, no `.zip`. macOS forgets its permissions and
-  Keychain access after every ad-hoc build, so use `just build` day to day.
+- `just app`: the same app signed ad-hoc, no `.zip`: the one to use day to day (see
+  [DEVELOPMENT.md](DEVELOPMENT.md)). macOS forgets its permissions and Keychain access after
+  every ad-hoc build.
 - `just app-quick`: "HeadsUp Quick", a separate debug app where a timer minute lasts 5 seconds.
 
 ## When something fails

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scan's exploit tests for tools/lint.sh (slice 0 code gate, F8 and F19).
-# Each case writes a plist the lint must reject. They fail while the lint reads
-# plists with grep; they pass once it parses them as a plist parser would.
+# Each case writes a plist the lint must reject, because the lint parses plists as a plist
+# parser would, not with grep.
 #
 # Usage: tools/test-lint-hardening.sh [path to lint.sh]   (default: tools/lint.sh in this repo)
 set -euo pipefail

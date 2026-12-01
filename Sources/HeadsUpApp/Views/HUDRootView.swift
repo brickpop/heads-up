@@ -22,13 +22,13 @@ struct HUDRootView: View {
         let hud = model.hud
         let notice = model.settingsNotice
         let hudBody = model.body
-        HUDFrameView {
+        // With no body, the header's line is the only one.
+        HUDFrameView(footerLine: notice != nil || hudBody != .empty) {
             HUDHeader(
                 hud: hud, activity: model.tabActivity, chip: model.modelChip, attachments: model.chat.attachments,
                 removeAttachment: { model.chat.removeAttachment($0) }, buttons: model.chatButtons,
                 attach: { model.pickImages() }
             )
-            .overlay(alignment: .bottom) { Hairline() }
             .accessibilityElement(children: .contain)
             .accessibilitySortPriority(AccessibilityOrder.header)
         } content: {
@@ -75,10 +75,6 @@ struct HUDRootView: View {
         } footer: {
             HUDFooter(left: model.footerLeft, toastID: hud.toastID) {
                 StatusPills(focus: model.focus, caffeine: model.caffeine, isOpen: hud.isOpen)
-            }
-            // With no body, the header's line is the only one.
-            .overlay(alignment: .top) {
-                if notice != nil || hudBody != .empty { Hairline() }
             }
             .accessibilityElement(children: .contain)
             .accessibilitySortPriority(AccessibilityOrder.footer)
