@@ -1,29 +1,30 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
-      <stop offset="0" stop-color="#3A3C43"/><stop offset="1" stop-color="#17181B"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#1E222A"/><stop offset="1" stop-color="#0A0C10"/>
     </linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="rgba(255,255,255,0.20)"/><stop offset="1" stop-color="rgba(255,255,255,0.10)"/>
+    <linearGradient id="lit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7DBBFF"/><stop offset="1" stop-color="#3A8EF5"/>
     </linearGradient>
-    <filter id="shadow" x="-30%" y="-30%" width="160%" height="180%">
-      <feDropShadow dx="0" dy="24" stdDeviation="30" flood-color="#000" flood-opacity="0.45"/>
-    </filter>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2272E0"/><stop offset="1" stop-color="#0B3F9E"/>
+    </linearGradient>
     <clipPath id="squircle"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <!-- cuts a gap in the back chevron around the front one -->
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <polygon points="512,410 242,790 782,790" fill="#000" stroke="#000" stroke-width="34" stroke-linejoin="round"/>
+    </mask>
   </defs>
   <g clip-path="url(#squircle)">
     <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-    <!-- caret -->
-    <polyline points="420,352 512,268 604,352" fill="none" stroke="#0A84FF" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- the HUD panel -->
-    <g filter="url(#shadow)">
-      <rect x="192" y="430" width="640" height="300" rx="64" fill="url(#glass)" stroke="rgba(255,255,255,0.26)" stroke-width="3"/>
+    <!-- back chevron: lit left face, shaded right face -->
+    <g mask="url(#gap)" opacity="0.5">
+      <polygon points="512,230 242,610 512,490" fill="url(#lit)"/>
+      <polygon points="512,230 512,490 782,610" fill="url(#shade)"/>
     </g>
-    <!-- active tab chip and prompt -->
-    <rect x="244" y="486" width="76" height="76" rx="20" fill="#0A84FF"/>
-    <rect x="352" y="508" width="300" height="32" rx="16" fill="rgba(235,235,245,0.38)"/>
-    <!-- footer hints -->
-    <rect x="244" y="628" width="190" height="24" rx="12" fill="rgba(235,235,245,0.20)"/>
-    <rect x="458" y="628" width="110" height="24" rx="12" fill="rgba(235,235,245,0.20)"/>
+    <!-- front chevron -->
+    <polygon points="512,410 242,790 512,670" fill="url(#lit)"/>
+    <polygon points="512,410 512,670 782,790" fill="url(#shade)"/>
   </g>
 </svg>

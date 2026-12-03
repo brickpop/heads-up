@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Resources/Icons/source/AppIcon-Light.svg" width="128" height="128" alt="HeadsUp icon">
+  <img src="Resources/Icons/source/AppIcon-Dark.svg" width="128" height="128" alt="HeadsUp icon">
 </p>
 
 <h1 align="center">HeadsUp</h1>

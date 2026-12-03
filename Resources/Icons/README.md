@@ -2,14 +2,14 @@
 
 Sources (SVG) are in `source/`. The file the app uses sits in `Resources/`:
 
-- `AppIcon.icns`: the app icon (light), 16–1024 px. Set `CFBundleIconFile = AppIcon` in Info.plist.
-- `source/AppIcon-Dark.svg` and `source/AppIcon-Tinted.svg`: the dark and tinted variants, for an Icon Composer icon later.
+- `AppIcon.icns`: the app icon (dark), 16–1024 px. Set `CFBundleIconFile = AppIcon` in Info.plist.
+- `source/AppIcon-Light.svg` and `source/AppIcon-Tinted.svg`: the light and tinted variants, for an Icon Composer icon later.
 
 The menu bar item uses SF Symbols (`timer` and `cup.and.saucer`), not custom glyphs.
 
 ## Rebuilding
 
-After you change `source/AppIcon-Light.svg`, run from the repository root:
+After you change `source/AppIcon-Dark.svg`, run from the repository root:
 
 ```sh
 tools/make-icons.sh
