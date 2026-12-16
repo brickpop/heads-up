@@ -334,6 +334,8 @@ public final class AppModel {
             if settings.settings.general.clearOnClose && !chat.isPinned { chat.newChat() }
             endWelcome()
             focus.cancelHideSoon()
+            // As Esc does: a row's Confirm doesn't wait for the next open.
+            services.cancelConfirm()
         case .inputChanged:
             focus.cancelHideSoon()
         case .tabChanged(let tab):
@@ -662,6 +664,13 @@ extension AppModel {
         hud.close()
     }
 
+    /// A click on a web address in a service's log: it goes on the clipboard, with a toast.
+    /// Nothing opens.
+    public func copyLogURL(_ url: String) {
+        pasteboard.copy(url)
+        hud.toast(Strings.HUD.copied)
+    }
+
     /// Edit…, on a row that can't start: Settings → Services with that service's form, which
     /// shows its problems. A form already open with changes stays as it is.
     public func editService(_ id: ServiceDefinition.ID) {
@@ -832,10 +841,13 @@ extension AppModel {
 
     /// Esc. While Settings → Services, Commands or Models shows its form, it is the form's
     /// Cancel (on Models, the token-host question closes first); on a Focus prompt with the
-    /// prompt field empty, it snoozes for the default length; otherwise the HUD's Esc.
+    /// prompt field empty, it snoozes for the default length; on Services while a row asks to
+    /// confirm a restart or a stop, it takes the question back; otherwise the HUD's Esc.
     public func escape() {
         if body == .focus && hud.input.isEmpty && focus.showsPrompt {
             focus.snooze()
+        } else if body == .services && services.pendingConfirm != nil {
+            services.cancelConfirm()
         } else if body == .settings && hud.settingsSection == .services && services.form != nil {
             services.cancelForm()
         } else if body == .settings && hud.settingsSection == .commands && commands.form != nil {

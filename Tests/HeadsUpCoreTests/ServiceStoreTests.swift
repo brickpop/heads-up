@@ -21,6 +21,7 @@ private final class ServicesHarness {
     let terminals = FakeTerminalLauncher()
     let revealer = FakeFileRevealer()
     let links = FakeLinkOpener()
+    let pasteboard = FakePasteboard()
     let folder: URL
     let work: URL
     private let ownsRoot: Bool
@@ -60,7 +61,7 @@ private final class ServicesHarness {
                 openPanels: picker, imageProcessor: FakeImageProcessor(), calendar: FakeCalendarReader(),
                 reminders: FakeRemindersAccess(), terminalLauncher: terminals,
                 secrets: MemorySecretStore(),
-                httpClient: FakeHTTPClient(), linkOpener: links, pasteboard: FakePasteboard(),
+                httpClient: FakeHTTPClient(), linkOpener: links, pasteboard: pasteboard,
                 dataFolder: folder, loginShell: loginShell,
                 home: root.path, environment: environment, readsShellEnvironment: readsShellEnvironment),
             settings: settings)
@@ -463,7 +464,7 @@ private final class ServicesHarness {
 
 @MainActor
 @Suite(.serialized) struct ServicesScreenTests {
-    static let start = ServicesScreen.RowAction.run(title: "Start", glyph: .play, isPrimary: true)
+    static let start = ServicesScreen.RowAction.start(title: "Start")
 
     @Test func anEmptyTabOffersToAddOne() throws {
         let h = try ServicesHarness()
@@ -482,12 +483,10 @@ private final class ServicesHarness {
         #expect(row.accessibilityLabel == "Web dev server, stopped")
         #expect(row.commandLine == "npm run dev · \(h.work.path)")
 
-        #expect(row.action == .run(title: "Start", glyph: .play, isPrimary: true))
-
-        h.services.toggleRun(id)
+        h.services.start(id)
         row = h.services.screen(at: h.clock.now).rows[0]
         #expect(row.status == .starting && row.meta == "Starting… waiting for :3000" && row.metaStyle == .secondary)
-        #expect(row.action == .run(title: "Stop", glyph: .stop, isPrimary: false))
+        #expect(row.action == restartOrStop)
 
         h.probe.answering = [3000]
         h.scheduler.advance(by: 42 * 60)
@@ -513,7 +512,7 @@ private final class ServicesHarness {
         h.services.start(id)
         let utc = try #require(TimeZone(identifier: "UTC"))
         let log = try #require(h.services.screen(at: h.clock.now, timeZone: utc).rows[0].log)
-        #expect(log.lines.map(\.text) == ["$ npm run dev", "starting…"])
+        #expect(log.lines.map(\.parts) == [[.text("$ npm run dev")], [.text("starting…")]])
         #expect(log.lines.map(\.id) == [0, 1])
         #expect(log.lines[0].time == LogRing.time(h.clock.now, timeZone: utc) && log.lines[0].time.count == 8)
         #expect(log.emptyText == nil && log.clear == "Clear")
@@ -728,7 +727,7 @@ private final class ServicesHarness {
         #expect(rows[0].meta == "Can't start · enter a command to run" && rows[0].metaStyle == .warn)
         #expect(rows[1].meta == "Can't start · this has a hidden character that can't be used. Type it again")
         #expect(rows[0].action == .edit(title: "Edit…") && rows[1].action == .edit(title: "Edit…"))
-        #expect(rows[2].action == .run(title: "Start", glyph: .play, isPrimary: true) && rows[2].meta == nil)
+        #expect(rows[2].action == .start(title: "Start") && rows[2].meta == nil)
         let ids = h.model.registry.actions.map(\.id.rawValue)
         #expect(!ids.contains("service.start:a") && !ids.contains("service.start:b"))
         #expect(ids.contains("service.start:c"))
@@ -793,7 +792,7 @@ private final class ServicesHarness {
         #expect(row.status == .running && row.meta == "Running · nothing on :3000 yet")
         #expect(
             row.metaStyle == .warn && row.logsWarning
-                && row.action == .run(title: "Stop", glyph: .stop, isPrimary: false))
+                && row.action == restartOrStop)
 
         h.probe.answering = [3000]
         h.scheduler.advance(by: 5)
@@ -1064,7 +1063,7 @@ private final class ServicesHarness {
         h.launcher.finish(h.pid(id), .code(1))
         await h.settle()
         let log = try #require(h.services.screen(at: h.clock.now).rows[0].log)
-        #expect(log.lines.map(\.id) == [2] && log.lines[0].text == "process exited (code 1)")
+        #expect(log.lines.map(\.id) == [2] && log.lines[0].parts == [.text("process exited (code 1)")])
     }
 
     @Test func editOnARowThatCantStartOpensTheFormWithItsProblem() throws {
@@ -1118,18 +1117,277 @@ private final class ServicesHarness {
     }
 }
 
-/// Nick msg-510: Stop never goes from a live row, even if its definition broke a rule.
+/// The row's button: Start, then Restart and stop while active, Confirm after either.
+/// Stopping never goes from an active row, even if its definition broke a rule.
 @MainActor
 @Suite struct ServiceRowActionTests {
-    @Test func aLiveServiceAlwaysHasStop() {
-        let stop = ServicesScreen.RowAction.run(title: "Stop", glyph: .stop, isPrimary: false)
-        #expect(ServiceStore.action(isLive: true, canStart: false) == stop)
-        #expect(ServiceStore.action(isLive: true, canStart: true) == stop)
-        #expect(ServiceStore.action(isLive: false, canStart: false) == .edit(title: "Edit…"))
-        #expect(
-            ServiceStore.action(isLive: false, canStart: true) == .run(title: "Start", glyph: .play, isPrimary: true))
+    @Test func anActiveServiceAlwaysHasRestartAndStop() {
+        func action(
+            active: Bool, confirming: PendingConfirm.Action? = nil, canStart: Bool
+        ) -> ServicesScreen.RowAction {
+            ServiceStore.action(
+                name: "Web dev server", isActive: active, canRestart: active, confirming: confirming, canStart: canStart
+            )
+        }
+        #expect(action(active: true, canStart: false) == restartOrStop)
+        #expect(action(active: true, canStart: true) == restartOrStop)
+        #expect(action(active: true, confirming: .stop, canStart: true) == confirmStop)
+        #expect(action(active: true, confirming: .restart, canStart: true) == confirmRestart)
+        #expect(action(active: false, canStart: false) == .edit(title: "Edit…"))
+        #expect(action(active: false, canStart: true) == .start(title: "Start"))
+        // A service that stopped by itself while Confirm showed is back to Start.
+        #expect(action(active: false, confirming: .stop, canStart: true) == .start(title: "Start"))
+    }
+
+    @Test func theStopIconAsksAndConfirmStops() async throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.services.askToConfirm(.stop, id)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == confirmStop)
+        #expect(h.services.state(id).isLive)
+        h.services.confirm(id)
+        #expect(h.services.pendingConfirm == nil && h.toast == .toast("Stopped Web dev server"))
+        h.launcher.finish(h.pid(id), .signal(SIGTERM))
+        await h.settle()
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == .start(title: "Start"))
+    }
+
+    @Test func restartAsksAndConfirmRestarts() async throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        let first = h.pid(id)
+        h.services.askToConfirm(.restart, id)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == confirmRestart)
+        #expect(h.pid(id) == first && h.launcher.launched.count == 1)
+        h.services.confirm(id)
+        #expect(h.services.pendingConfirm == nil)
+        h.launcher.finish(first, .signal(SIGTERM))
+        await h.settle()
+        #expect(h.launcher.launched.count == 2 && h.services.state(id).isLive && h.pid(id) != first)
+    }
+
+    @Test func confirmGoesBackAfterThreeSeconds() throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.services.askToConfirm(.stop, id)
+        h.scheduler.advance(by: ServiceStore.confirmFor - 0.1)
+        #expect(h.services.pendingConfirm == PendingConfirm(id: id, action: .stop))
+        h.scheduler.advance(by: 0.1)
+        #expect(h.services.pendingConfirm == nil)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == restartOrStop)
+        // A late click on Confirm does nothing.
+        h.services.confirm(id)
+        #expect(h.services.state(id).isLive && h.launcher.launched.count == 1)
+    }
+
+    @Test func cancelOrAnotherRowTakesTheQuestionBack() throws {
+        let h = try ServicesHarness()
+        let web = h.add()
+        let api = h.add("API", command: "make api")
+        h.services.start(web)
+        h.services.start(api)
+        h.services.askToConfirm(.stop, web)
+        h.services.askToConfirm(.restart, api)
+        #expect(h.services.pendingConfirm == PendingConfirm(id: api, action: .restart))
+        h.services.cancelConfirm()
+        #expect(h.services.pendingConfirm == nil)
+        // The first question's timer is gone too: it doesn't cancel a later one.
+        h.services.askToConfirm(.stop, web)
+        h.scheduler.advance(by: ServiceStore.confirmFor - 0.1)
+        #expect(h.services.pendingConfirm?.id == web)
+        #expect(h.services.state(web).isLive && h.services.state(api).isLive && h.launcher.launched.count == 2)
+    }
+
+    /// A Confirm left from before an exit must not come back after the next Start.
+    @Test func anExitEndsTheQuestionSoTheNextStartShowsRestartAndStop() async throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.services.askToConfirm(.stop, id)
+        h.launcher.finish(h.pid(id), .code(1))
+        await h.settle()
+        #expect(h.services.pendingConfirm == nil)
+        h.services.start(id)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == restartOrStop)
+    }
+
+    @Test func aRestartWaitStaysActiveAndKeepsTheQuestionUntilItsStopped() async throws {
+        let h = try ServicesHarness()
+        let id = h.add(restartOnExit: true)
+        h.services.start(id)
+        h.scheduler.advance(by: ServiceStore.startWindow)
+        h.launcher.finish(h.pid(id), .code(1))
+        await h.settle()
+        h.services.askToConfirm(.stop, id)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == confirmStop)
+        h.services.confirm(id)
+        #expect(h.services.state(id) == .stopped && h.services.pendingConfirm == nil)
+    }
+
+    @Test func closingTheHUDTakesTheQuestionBack() throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.model.hud.open()
+        h.services.askToConfirm(.restart, id)
+        h.model.hud.close()
+        #expect(h.services.pendingConfirm == nil && h.services.state(id).isLive)
+    }
+
+    /// Esc after the service exited closes the HUD: no question is left to take back.
+    @Test func afterAnExitEscClosesTheHUD() async throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.model.hud.open()
+        h.model.hud.selectTab(.services)
+        h.services.askToConfirm(.stop, id)
+        h.launcher.finish(h.pid(id), .code(1))
+        await h.settle()
+        h.model.escape()
+        #expect(!h.model.hud.isOpen)
+    }
+
+    /// The question was about the run that exited. The automatic restart is a new
+    /// run, and its row shows Restart | ■, never the old Confirm.
+    @Test func anAutomaticRestartEndsTheQuestion() async throws {
+        let h = try ServicesHarness()
+        let id = h.add(restartOnExit: true)
+        h.services.start(id)
+        h.scheduler.advance(by: ServiceStore.startWindow)
+        h.services.askToConfirm(.stop, id)
+        h.launcher.finish(h.pid(id), .code(1))
+        await h.settle()
+        #expect(h.services.pendingConfirm == nil)
+        h.scheduler.advance(by: 1)  // the first automatic restart
+        #expect(h.services.state(id).isLive)
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == restartOrStop)
+    }
+
+    @Test func restartWhileARestartWaitsStartsAtOnce() async throws {
+        let h = try ServicesHarness()
+        let id = h.add(restartOnExit: true)
+        h.services.start(id)
+        h.scheduler.advance(by: ServiceStore.startWindow)
+        h.launcher.finish(h.pid(id), .code(1))
+        await h.settle()
+        #expect(h.services.isWaitingToRestart(id))
+        let launches = h.launcher.launched.count
+        h.services.askToConfirm(.restart, id)
+        h.services.confirm(id)
+        #expect(h.services.state(id).isLive && h.launcher.launched.count == launches + 1)
+    }
+
+    @Test func whileWaitingForTheShellRestartIsOffAndStopWorks() async throws {
+        let h = try ServicesHarness(readsShellEnvironment: true)
+        let id = h.add()
+        h.services.start(id)
+        #expect(h.services.isWaitingForEnvironment(id))
+        #expect(h.services.screen(at: h.clock.now).rows[0].action == restartOffOrStop)
+        h.services.askToConfirm(.restart, id)
+        #expect(h.services.pendingConfirm == nil)
+        h.services.askToConfirm(.stop, id)
+        h.services.confirm(id)
+        #expect(!h.services.isActive(id) && h.toast == .toast("Stopped Web dev server"))
+    }
+
+    @Test func aStoppedServiceIsNeverAsked() throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.askToConfirm(.stop, id)
+        h.services.askToConfirm(.restart, id)
+        #expect(h.services.pendingConfirm == nil)
+    }
+
+    @Test func escTakesTheQuestionBackAndKeepsTheHUDOpen() throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.model.hud.open()
+        h.model.hud.selectTab(.services)
+        h.services.askToConfirm(.restart, id)
+        h.model.escape()
+        #expect(h.services.pendingConfirm == nil && h.model.hud.isOpen && h.launcher.launched.count == 1)
+        h.model.escape()
+        #expect(!h.model.hud.isOpen)
     }
 }
+
+/// Web addresses in a service's log: shown as links, and a click copies them (never opens).
+@MainActor
+@Suite struct ServiceLogURLTests {
+    typealias Part = LogPart
+
+    private func url(_ address: String) -> Part { .url(address, label: "Copy \(address)") }
+
+    @Test func anAddressInALineIsItsOwnPart() {
+        let line = "Open: http://127.0.0.1:8888/?token=abc123"
+        #expect(Part.split(line) == [.text("Open: "), url("http://127.0.0.1:8888/?token=abc123")])
+        #expect(
+            Part.split("see https://example.com/a and HTTP://x.test/b now") == [
+                .text("see "), url("https://example.com/a"), .text(" and "), url("HTTP://x.test/b"), .text(" now"),
+            ])
+    }
+
+    @Test func aLineWithoutAddressesIsOnePart() {
+        #expect(Part.split("listening on port 3000") == [.text("listening on port 3000")])
+        #expect(Part.split("") == [])
+        #expect(
+            Part.split("http:// alone, ftp://host, file:///etc") == [.text("http:// alone, ftp://host, file:///etc")])
+    }
+
+    @Test func anAddressEndsWhereTheSentenceGoesOn() {
+        #expect(
+            Part.split("Go to http://localhost:3000.") == [.text("Go to "), url("http://localhost:3000"), .text(".")])
+        #expect(Part.split("(at http://a.test/x)") == [.text("(at "), url("http://a.test/x"), .text(")")])
+        #expect(Part.split("http://a.test/wiki/X_(y)") == [url("http://a.test/wiki/X_(y)")])
+        #expect(
+            Part.split("url=\"http://a.test/q\" next") == [.text("url=\""), url("http://a.test/q"), .text("\" next")])
+        #expect(Part.split("<http://a.test>") == [.text("<"), url("http://a.test"), .text(">")])
+        // Only "http://" is left once the sentence's punctuation goes: no address.
+        #expect(Part.split("http://.") == [.text("http://.")])
+        #expect(Part.split("see http://, then") == [.text("see http://, then")])
+    }
+
+    @Test func controlAndDirectionCharactersEndAnAddress() {
+        #expect(Part.split("http://a.test/\u{1B}[0m") == [url("http://a.test/"), .text("\u{1B}[0m")])
+        #expect(Part.split("http://a.test/\u{202E}gpj") == [url("http://a.test/"), .text("\u{202E}gpj")])
+    }
+
+    @Test func aClickCopiesTheAddressWithAToast() throws {
+        let h = try ServicesHarness()
+        h.model.copyLogURL("http://127.0.0.1:8888/?token=abc")
+        #expect(h.pasteboard.copied == ["http://127.0.0.1:8888/?token=abc"])
+        #expect(h.toast == .toast("Copied to clipboard"))
+        #expect(h.links.opened.isEmpty)
+    }
+
+    @Test func theDrawerLinesCarryTheirParts() throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        h.services.start(id)
+        h.services.toggleLogs(id)
+        let lines = try #require(h.services.screen(at: h.clock.now).rows[0].log?.lines)
+        let logged = h.services.logLines(id)
+        #expect(lines.map(\.parts) == logged.map { Part.split($0.text) })
+        #expect(logged.allSatisfy { $0.parts == Part.split($0.text) })
+    }
+}
+
+/// The row's button while a service is active, and after Restart or its stop icon, for "Web dev server".
+private let restartOrStop = ServicesScreen.RowAction.restartOrStop(
+    restart: "Restart", stop: "Stop", restartLabel: "Restart Web dev server", stopLabel: "Stop Web dev server",
+    canRestart: true)
+/// The same while the service waits for the shell's environment: Restart is off.
+private let restartOffOrStop = ServicesScreen.RowAction.restartOrStop(
+    restart: "Restart", stop: "Stop", restartLabel: "Restart Web dev server", stopLabel: "Stop Web dev server",
+    canRestart: false)
+private let confirmStop = ServicesScreen.RowAction.confirm(title: "Confirm", label: "Confirm stop Web dev server")
+private let confirmRestart = ServicesScreen.RowAction.confirm(
+    title: "Confirm", label: "Confirm restart Web dev server")
 
 /// Services start with the environment of the user's terminal (card service-path): read once
 /// from an interactive login shell, with the service's own variables on top.
@@ -1294,7 +1552,7 @@ private final class ServicesHarness {
         // Nothing starts before the environment is read; the row looks like Starting meanwhile.
         #expect(h.launcher.launched.count == 1 && h.services.state(web) == .stopped)
         let row = try #require(h.services.screen(at: h.clock.now).rows.first { $0.id == web })
-        #expect(row.status == .starting && row.action == .run(title: "Stop", glyph: .stop, isPrimary: false))
+        #expect(row.status == .starting && row.action == restartOffOrStop)
         #expect(h.services.snapshot.starting == 1)
         #expect(h.logText(web) == ["Reading your shell's environment…"])
         let readID = try #require(readPID(h))
@@ -1415,8 +1673,8 @@ private final class ServicesHarness {
     @Test func stopWhileWaitingForTheReadCancelsTheStart() async throws {
         let h = try ServicesHarness(readsShellEnvironment: true)
         let id = h.add()
-        h.services.toggleRun(id)
-        h.services.toggleRun(id)
+        h.services.start(id)
+        h.services.stop(id)
         #expect(h.toast == .toast("Stopped Web dev server"))
         #expect(h.services.screen(at: h.clock.now).rows.first?.status == .stopped)
         try await answerRead(h, ["PATH=/usr/bin"])
@@ -1703,7 +1961,7 @@ private final class ServicesHarness {
         let id = running(h)
         await exits(h, id, .code(1))
         let launches = h.launcher.launched.count
-        h.services.toggleRun(id)  // the row's button is Stop
+        h.services.stop(id)
         #expect(h.services.state(id) == .stopped)
         #expect(h.logText(id).last == "restart cancelled" && h.toast == .toast("Stopped Web dev server"))
         h.scheduler.advance(by: 60)
@@ -1819,7 +2077,7 @@ private final class ServicesHarness {
         rows = h.services.screen(at: h.clock.now).rows
         #expect(rows[1].status == .starting && rows[1].metaStyle == .warn)
         #expect(rows[1].meta == "Restarting in 1 s · stopped by SIGTERM")
-        #expect(rows[1].action == .run(title: "Stop", glyph: .stop, isPrimary: false))
+        #expect(rows[1].action == restartOrStop)
         #expect(rows[1].accessibilityValue == "restarting in 1 second")
         #expect(rows[1].accessibilityLabel.hasPrefix("Web dev server, starting, "))
         #expect(h.services.snapshot.starting == 1)
@@ -1846,7 +2104,7 @@ private final class ServicesHarness {
         let row = h.services.screen(at: h.clock.now).rows[1]
         #expect(row.status == .failed && row.metaStyle == .secondary)
         #expect(row.meta == "Kept stopping since \(Format.time(since, calendar: calendar)) · gave up after 5 restarts")
-        #expect(row.action == .run(title: "Start", glyph: .play, isPrimary: true))
+        #expect(row.action == .start(title: "Start"))
     }
 
     @Test func suggestedStartStopAndRestartAreAvailableDuringTheWait() async throws {

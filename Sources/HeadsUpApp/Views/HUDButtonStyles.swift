@@ -217,3 +217,100 @@ private struct CardButtonLabelStyle: LabelStyle {
         }
     }
 }
+
+/// Two buttons in one card-style frame (28 pt, radius 8, `--raise`): a titled part, then an
+/// icon-only part after a divider. Each part takes its own hover and pressed fill. The outline
+/// and divider are `outline`: a service row's Restart | ■ uses `warn` to say the service is live.
+/// Each part is focused as `titleFocus` or `iconFocus` in `focus`, so its owner can move the
+/// keyboard focus to and from it.
+struct SplitButton<Focus: Hashable>: View {
+    let title: String
+    /// What VoiceOver reads for the titled part.
+    let titleLabel: String
+    let titleAction: @MainActor () -> Void
+    var titleEnabled = true
+    /// An SF Symbol name.
+    let icon: String
+    /// What VoiceOver reads for the icon part.
+    let iconLabel: String
+    let iconHelp: String
+    let iconAction: @MainActor () -> Void
+    var outline = HUDStyle.Colors.line
+    let focus: FocusState<Focus?>.Binding
+    let titleFocus: Focus
+    let iconFocus: Focus
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let lineWidth = HUDStyle.lineWidth(contrast: contrast, displayScale: displayScale)
+        HStack(spacing: 0) {
+            Button(action: titleAction) {
+                Text(title)
+                    .font(.system(size: HUDStyle.CardButton.fontSize, weight: .medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, HUDStyle.CardButton.splitPadding)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .accessibilityLabel(titleLabel)
+            .disabled(!titleEnabled)
+            .opacity(titleEnabled ? 1 : HUDStyle.Chat.unarmedOpacity)
+            .focused(focus, equals: titleFocus)
+            outline.frame(width: lineWidth).accessibilityHidden(true)
+            Button(action: iconAction) {
+                Image(systemName: icon)
+                    .font(.system(size: HUDStyle.CardButton.iconSize, weight: .medium))
+                    .frame(width: HUDStyle.CardButton.splitIconWidth)
+                    .frame(maxHeight: .infinity)
+            }
+            .accessibilityLabel(iconLabel)
+            .help(iconHelp)
+            .focused(focus, equals: iconFocus)
+        }
+        .buttonStyle(SplitPartStyle())
+        .foregroundStyle(.primary)
+        .frame(height: HUDStyle.CardButton.height)
+        .background(HUDStyle.Colors.raise, in: shape)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(outline, lineWidth: lineWidth))
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: HUDStyle.CardButton.cornerRadius)
+    }
+}
+
+/// One part of a `SplitButton`: no frame of its own, only the hover and pressed fills.
+private struct SplitPartStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        SplitPartBody(configuration: configuration)
+    }
+}
+
+private struct SplitPartBody: View {
+    let configuration: ButtonStyleConfiguration
+
+    private let isHovered = State(initialValue: false)
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        configuration.label
+            .background(fill)
+            .contentShape(Rectangle())
+            .contentShape(.focusEffect, Rectangle())
+            .onHover { isHovered.wrappedValue = $0 }
+            // As a card button: the hover fill fades in, the pressed fill shows at once.
+            .animation(
+                reduceMotion || configuration.isPressed ? nil : HUDStyle.Motion.standard,
+                value: isHovered.wrappedValue)
+    }
+
+    /// Pressed, then hovered; clear at rest, over the split button's `--raise`.
+    private var fill: Color {
+        guard isEnabled else { return .clear }
+        if configuration.isPressed { return HUDStyle.Colors.pressed }
+        return isHovered.wrappedValue ? HUDStyle.Colors.raise2 : .clear
+    }
+}

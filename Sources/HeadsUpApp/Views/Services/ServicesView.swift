@@ -100,11 +100,11 @@ private struct ServicesEmptyView: View {
     }
 }
 
-/// One service: chip with status dot, name and meta, the mono command line, Logs, and
-/// Start or Stop; its log drawer under it while open. A running service with a port opens in the
-/// browser from a click on the row outside its buttons, `:port` included. While the pointer is
-/// over it, the row takes the --raise fill, as a Commands row does; only the `:port` takes the
-/// pointing hand and the underline.
+/// One service: chip with status dot, name and meta, the mono command line, Logs, and its
+/// button (Start, Restart | ■, Confirm or Edit…); its log drawer under it while open. A running
+/// service with a port opens in the browser from a click on the row outside its buttons, `:port`
+/// included. While the pointer is over it, the row takes the --raise fill, as a Commands row
+/// does; only the `:port` takes the pointing hand and the underline.
 private struct ServiceRowView: View {
     let model: AppModel
     let row: ServicesScreen.Row
@@ -151,11 +151,10 @@ private struct ServiceRowView: View {
                 }
                 .modifier(OpensInBrowser(link: row.link, hovering: rowHovered.projectedValue, open: openInBrowser))
                 LogsToggle(isOpen: row.logsOpen, warning: row.logsWarning) { services.toggleLogs(row.id) }
-                RowActionButton(
-                    action: row.action, run: { services.toggleRun(row.id) }, edit: { model.editService(row.id) })
+                RowActionButton(model: model, id: row.id, action: row.action)
             }
             if let log = row.log {
-                LogDrawer(log: log) { services.clearLogs(row.id) }
+                LogDrawer(log: log, copy: model.copyLogURL) { services.clearLogs(row.id) }
             }
         }
         .padding(HUDStyle.Services.rowPadding)
@@ -166,6 +165,10 @@ private struct ServiceRowView: View {
         // A link that goes, or a row that goes, gives the arrow back.
         .onChange(of: row.link == nil) { _, gone in if gone { setPortHovered(false) } }
         .onDisappear { setPortHovered(false) }
+        // Confirm goes back to Restart | ■ when the pointer leaves the row.
+        .onHover { inside in
+            if !inside, case .confirm = row.action { services.cancelConfirm() }
+        }
         // Any close (Esc, the wake shortcut, a click outside) leaves no mouse-exit behind.
         .onChange(of: model.hud.isOpen) { _, open in if !open { setPortHovered(false) } }
     }
@@ -255,32 +258,85 @@ private struct ServiceFlags: View {
     }
 }
 
-/// The row's button, 84 pt wide: Start (primary) or Stop (secondary), or Edit… (secondary)
-/// for a hand-edited service that breaks a rule and can't start; its meta says why.
+/// The row's button, 84 pt wide whatever it shows, so the row never shifts: Start (primary);
+/// Restart | ■ while the service is active, outlined in `warn`; Confirm (destructive) after either;
+/// or Edit… (secondary) for a hand-edited service that breaks a rule and can't start, whose
+/// meta says why.
+///
+/// Keyboard focus follows the question: pressing Restart or ■ from the keyboard moves it to
+/// Confirm, and when Confirm goes (done, 3 s, Esc) it goes back to the part that asked, or to
+/// Start once the service has stopped. A mouse click moves no focus.
 private struct RowActionButton: View {
+    let model: AppModel
+    let id: ServiceDefinition.ID
     let action: ServicesScreen.RowAction
-    let run: @MainActor () -> Void
-    let edit: @MainActor () -> Void
+
+    private enum Part: Hashable {
+        case start, restart, stop, confirm
+    }
+
+    @FocusState private var focused: Part?
+    /// The part the keyboard asked from, while Confirm shows.
+    private let askedFrom = State<Part?>(initialValue: nil)
 
     var body: some View {
-        switch action {
-        case .run(let title, let glyph, let isPrimary):
-            let button = Button(action: run) {
-                Label(title, systemImage: glyph.symbolName)
-                    .frame(maxWidth: .infinity)
+        let services = model.services
+        Group {
+            switch action {
+            case .start(let title):
+                Button {
+                    services.start(id)
+                } label: {
+                    Label(title, systemImage: Glyph.play.symbolName).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.hud(.primary))
+                .focused($focused, equals: .start)
+            case .restartOrStop(let restart, let stop, let restartLabel, let stopLabel, let canRestart):
+                SplitButton(
+                    title: restart, titleLabel: restartLabel, titleAction: { services.askToConfirm(.restart, id) },
+                    titleEnabled: canRestart, icon: Symbols.serviceStop, iconLabel: stopLabel, iconHelp: stop,
+                    iconAction: { services.askToConfirm(.stop, id) }, outline: HUDStyle.Colors.warn,
+                    focus: $focused, titleFocus: .restart, iconFocus: .stop)
+            case .confirm(let title, let label):
+                Button {
+                    services.confirm(id)
+                } label: {
+                    Text(title).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.hud(.destructive))
+                .accessibilityLabel(label)
+                .focused($focused, equals: .confirm)
+            case .edit(let title):
+                Button {
+                    model.editService(id)
+                } label: {
+                    Text(title).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.hud(.secondary))
             }
-            .frame(width: HUDStyle.Services.buttonWidth)
-            if isPrimary {
-                button.buttonStyle(.hud(.primary))
-            } else {
-                button.buttonStyle(.hud(.secondary))
+        }
+        .frame(width: HUDStyle.Services.buttonWidth)
+        .onChange(of: action) { old, new in moveFocus(from: old, to: new) }
+    }
+
+    private func moveFocus(from old: ServicesScreen.RowAction, to new: ServicesScreen.RowAction) {
+        switch (old, new) {
+        case (.restartOrStop, .confirm):
+            guard focused == .restart || focused == .stop else { return }
+            askedFrom.wrappedValue = focused
+            focused = .confirm
+        case (.confirm, _):
+            guard let asked = askedFrom.wrappedValue else { return }
+            askedFrom.wrappedValue = nil
+            // Only while the focus is still Confirm's, or went with it: not if the user moved on.
+            guard focused == .confirm || focused == nil else { return }
+            switch new {
+            case .restartOrStop: focused = asked
+            case .start: focused = .start
+            case .confirm, .edit: break
             }
-        case .edit(let title):
-            Button(action: edit) {
-                Text(title).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.hud(.secondary))
-            .frame(width: HUDStyle.Services.buttonWidth)
+        default:
+            break
         }
     }
 }
@@ -345,9 +401,11 @@ private struct LogsToggle: View {
 }
 
 /// The log drawer: 180 pt of mono lines on the code background, newest at the bottom, with
-/// Clear at the bottom right.
+/// Clear at the bottom right. The text is selectable; a web address in it shows as a link, and a
+/// click copies it (`copy`) rather than opening it.
 private struct LogDrawer: View {
     let log: ServicesScreen.Log
+    let copy: @MainActor (String) -> Void
     let clear: @MainActor () -> Void
 
     var body: some View {
@@ -361,7 +419,7 @@ private struct LogDrawer: View {
                         ForEach(log.lines, id: \.id) { line in
                             HStack(alignment: .firstTextBaseline, spacing: HUDStyle.Services.logTimeGap) {
                                 Text(line.time).foregroundStyle(.tertiary)
-                                Text(line.text)
+                                LogLineText(parts: line.parts, copy: copy)
                             }
                             .id(line.id)
                         }
@@ -384,6 +442,66 @@ private struct LogDrawer: View {
             HUDStyle.Colors.codeBackground, in: RoundedRectangle(cornerRadius: HUDStyle.Services.drawerCornerRadius)
         )
         .padding(.leading, HUDStyle.Services.drawerLeading - HUDStyle.Services.rowPadding)
+    }
+}
+
+/// A log line's text, as one selectable Text. Each web address is a link in the accent colour,
+/// with the pointing hand over it. A link carries no real URL here: each gets an internal
+/// `headsup-copy:<n>` address, and a click comes back to `copy` with the address, so nothing
+/// opens (as `InlineTextView` does for chat links). VoiceOver reads the line, then a button for
+/// each address: "Copy http://localhost:8888/".
+private struct LogLineText: View {
+    let parts: [LogPart]
+    let copy: @MainActor (String) -> Void
+
+    var body: some View {
+        let (text, urls) = Self.build(parts)
+        if urls.isEmpty {
+            Text(text)
+        } else {
+            Text(text)
+                .environment(
+                    \.openURL,
+                    OpenURLAction { url in
+                        guard url.scheme == Self.scheme,
+                            let index = Int(url.absoluteString.dropFirst(Self.scheme.count + 1)),
+                            urls.indices.contains(index)
+                        else { return .discarded }
+                        copy(urls[index].address)
+                        return .handled
+                    }
+                )
+                .accessibilityChildren {
+                    Text(text)
+                    ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
+                        Button(url.label) { copy(url.address) }
+                    }
+                }
+        }
+    }
+
+    private static let scheme = "headsup-copy"
+
+    /// The attributed line, and its addresses with their VoiceOver labels, in the order their
+    /// internal addresses number them.
+    private static func build(_ parts: [LogPart]) -> (
+        AttributedString, [(address: String, label: String)]
+    ) {
+        var text = AttributedString()
+        var urls: [(address: String, label: String)] = []
+        for part in parts {
+            switch part {
+            case .text(let plain):
+                text += AttributedString(plain)
+            case .url(let address, let label):
+                var piece = AttributedString(address)
+                piece.link = URL(string: "\(scheme):\(urls.count)")
+                piece.foregroundColor = .accentColor
+                urls.append((address, label))
+                text += piece
+            }
+        }
+        return (text, urls)
     }
 }
 

@@ -188,6 +188,25 @@ private enum AccessibilityOrder {
                     }
                     .previewDisplayName("Services, flags: running, waiting, gave up, stopped")
                     hud {
+                        $0.hud.selectTab(.services)
+                        $0.services.showPreviewFlags()
+                        $0.services.askToConfirm(.stop, "preview.postgres")
+                    }
+                    .previewDisplayName("Services: Restart | ■, Confirm, Start")
+                    hud {
+                        $0.hud.selectTab(.services)
+                        $0.services.showPreviewFlags()
+                        $0.services.showPreviewLog()
+                    }
+                    .previewDisplayName("Services, a log with web addresses")
+                    hud {
+                        $0.hud.selectTab(.services)
+                        $0.services.showPreviewFlags()
+                        $0.services.showPreviewLog()
+                        $0.hud.toast(Strings.HUD.copied)
+                    }
+                    .previewDisplayName("Services, log, Copied toast")
+                    hud {
                         $0.services.showPreviewFlags()
                         $0.hud.showSettings(.services)
                         $0.services.editService("preview.web")

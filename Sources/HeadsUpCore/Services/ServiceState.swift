@@ -38,3 +38,13 @@ public struct ServicesSnapshot: Equatable, Sendable {
         self.failed = failed
     }
 }
+
+/// A row that asked to confirm a restart or a stop (`ServiceStore.askToConfirm(_:_:)`).
+public struct PendingConfirm: Equatable, Sendable {
+    public enum Action: Equatable, Sendable {
+        case restart, stop
+    }
+
+    public let id: ServiceDefinition.ID
+    public let action: Action
+}

@@ -7,11 +7,67 @@ public struct LogLine: Equatable, Sendable {
     public let id: Int
     public let time: Date
     public let text: String
+    /// `text` cut into plain runs and web addresses, once, as the line arrives: the drawer
+    /// redraws every second, and splitting a whole log each time would cost too much.
+    public let parts: [LogPart]
 
     public init(id: Int = 0, time: Date, text: String) {
         self.id = id
         self.time = time
         self.text = text
+        parts = LogPart.split(text)
+    }
+}
+
+/// A run of a log line: plain text, or an http(s) address that a click copies
+/// (`AppModel.copyLogURL(_:)`). Nothing in a log opens or loads.
+public enum LogPart: Equatable, Sendable {
+    case text(String)
+    /// The address, and what VoiceOver reads for its button: "Copy http://localhost:8888/".
+    case url(String, label: String)
+
+    /// `text` cut at each http(s) address. An address ends at a space, a control character,
+    /// a quote or an angle bracket; punctuation at its end (".", ",", or ")" with no "(" in
+    /// it) belongs to the sentence, not the address. A bare "http://" is no address.
+    static func split(_ text: String) -> [LogPart] {
+        var parts: [LogPart] = []
+        func appendText(_ plain: Substring) {
+            guard !plain.isEmpty else { return }
+            if case .text(let before) = parts.last {
+                parts[parts.count - 1] = .text(before + plain)
+            } else {
+                parts.append(.text(String(plain)))
+            }
+        }
+        var rest = text[...]
+        while let match = rest.firstMatch(of: address) {
+            var url = rest[match.range]
+            while let last = url.last, trailing(last, in: url) { url.removeLast() }
+            appendText(rest[..<match.range.lowerBound])
+            if url.hasSuffix("://") {
+                appendText(url)
+            } else {
+                parts.append(.url(String(url), label: Strings.Services.copyURL(String(url))))
+            }
+            rest = rest[url.endIndex...]
+        }
+        appendText(rest)
+        return parts
+    }
+
+    /// http:// or https://, any case, then at least one character an address can hold: no
+    /// space, control or direction character, quote, backtick or angle bracket.
+    nonisolated(unsafe) private static let address =
+        #/(?i:https?)://[^\s\x{0}-\x{1F}\x{7F}-\x{9F}"'`<>\u{200E}\u{200F}\u{202A}-\u{202E}\u{2066}-\u{2069}]+/#
+
+    private static func trailing(_ character: Character, in url: Substring) -> Bool {
+        switch character {
+        case ".", ",", ";", ":", "!", "?": true
+        case ")": !url.contains("(")
+        case "]": !url.contains("[")
+        case "}": !url.contains("{")
+        default: false
+        }
     }
 }
 

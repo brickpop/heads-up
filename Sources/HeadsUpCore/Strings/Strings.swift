@@ -858,6 +858,16 @@ public enum Strings {
         public static let startVerb = "Start"
         public static let stopVerb = "Stop"
         public static let restartVerb = "Restart"
+        /// The row's button after Restart or its stop icon, and what VoiceOver reads for it.
+        public static let confirmVerb = "Confirm"
+        public static func confirmAction(_ action: PendingConfirm.Action, name: String) -> String {
+            switch action {
+            case .restart: "Confirm restart \(name)"
+            case .stop: "Confirm stop \(name)"
+            }
+        }
+        /// What VoiceOver reads for a web address in a log.
+        public static func copyURL(_ url: String) -> String { "Copy \(url)" }
         /// A suggested action that no longer applies (Yuki, slice 11).
         public static func alreadyRunning(_ name: String) -> String { "\(name) is already running" }
         public static func notRunning(_ name: String) -> String { "\(name) isn't running" }
@@ -1595,7 +1605,6 @@ public enum Strings {
         public static let code = "code"
         public static let copy = "Copy"
         public static let copyAsMarkdown = "Copy as Markdown"
-        public static let copied = "Copied to clipboard"
 
         // The link ask (addendum 3, F2)
         public static let openLinkQuestion = "Open this link?"
@@ -1682,6 +1691,8 @@ public enum Strings {
     public enum HUD {
         /// The HUD as one VoiceOver group (UX part 2, §21).
         public static let accessibilityLabel = "HeadsUp"
+        /// The toast after any copy: a chat message or code block, a web address in a log.
+        public static let copied = "Copied to clipboard"
     }
 
     /// The hidden main menu's Edit menu, so the standard editing keys work in the prompt.

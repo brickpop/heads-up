@@ -40,9 +40,15 @@ public final class ServiceStore {
     static let streakReset: TimeInterval = 5 * 60
 
     public private(set) var definitions: [ServiceDefinition] = []
-    public private(set) var runtime: [ServiceDefinition.ID: ServiceState] = [:]
+    public private(set) var runtime: [ServiceDefinition.ID: ServiceState] = [:] {
+        didSet { endStaleConfirm() }
+    }
     /// Running services whose set port hasn't answered yet: their row says so in --warn.
     public private(set) var silentPorts: Set<ServiceDefinition.ID> = []
+    /// The row whose Restart or stop icon was clicked: it shows Confirm until a click on it does
+    /// what was asked, `confirmFor` passes, `cancelConfirm()` (Esc, the pointer leaving the row,
+    /// the HUD closing), or the run it asked about ends (`endStaleConfirm()`).
+    public private(set) var pendingConfirm: PendingConfirm?
     /// The service whose log drawer is open; one at a time.
     public private(set) var openLogs: ServiceDefinition.ID?
     /// Why services.json can't be used. While set, the editor is off and the file is never
@@ -73,6 +79,11 @@ public final class ServiceStore {
     /// With Restart on: the automatic restarts run in this streak, and when its first
     /// unrequested exit was.
     @ObservationIgnored private var restartStreaks: [ServiceDefinition.ID: (restarts: Int, since: Date)] = [:]
+    /// When Confirm goes back to Restart and stop by itself.
+    @ObservationIgnored private var confirmEnd: ScheduledWork?
+    /// The process the question was asked about; nil while it waited for the shell's environment
+    /// or to restart.
+    @ObservationIgnored private var confirmPID: Int32?
     /// The wake-up of each restart that waits.
     @ObservationIgnored private var restartWaits: [ServiceDefinition.ID: ScheduledWork] = [:]
     /// Services whose current run is an automatic restart, not a user's start.
@@ -107,7 +118,9 @@ public final class ServiceStore {
     @ObservationIgnored private var shellEnvironment: ShellEnvironmentState
     /// Services started while the shell's environment is read, in order, and whether each toasts.
     /// Their rows look like Starting.
-    private var waitingForEnvironment: [(id: ServiceDefinition.ID, toast: Bool)] = []
+    private var waitingForEnvironment: [(id: ServiceDefinition.ID, toast: Bool)] = [] {
+        didSet { endStaleConfirm() }
+    }
 
     /// The environment services start from.
     private enum ShellEnvironmentState {
@@ -194,6 +207,12 @@ public final class ServiceStore {
         return URL(string: "http://localhost:\(port)")
     }
 
+    /// Running, starting, waiting for the shell's environment or waiting to restart: what Stop
+    /// stops.
+    func isActive(_ id: ServiceDefinition.ID) -> Bool {
+        state(id).isLive || isWaitingForEnvironment(id) || isWaitingToRestart(id)
+    }
+
     /// Stopped without being asked to, with a restart waiting.
     func isWaitingToRestart(_ id: ServiceDefinition.ID) -> Bool {
         if case .waitingToRestart = state(id) { return true }
@@ -262,6 +281,54 @@ public final class ServiceStore {
         userStarts(id)
         restartAfterStop.insert(id)
         stop(id)
+    }
+
+    /// How long Confirm stays after Restart or the stop icon is clicked.
+    static let confirmFor: TimeInterval = 3
+
+    /// The row's Restart or stop icon: the row asks to confirm `action`, for `confirmFor`. One
+    /// row at a time. Restart can't be asked while the service waits for the shell's
+    /// environment: it would do nothing (the row's Restart is disabled then).
+    public func askToConfirm(_ action: PendingConfirm.Action, _ id: ServiceDefinition.ID) {
+        guard isActive(id), action == .stop || canRestart(id) else { return }
+        cancelConfirm()
+        confirmPID = state(id).pid
+        pendingConfirm = PendingConfirm(id: id, action: action)
+        confirmEnd = scheduler.schedule(at: clock.now.addingTimeInterval(Self.confirmFor)) { [weak self] in
+            self?.cancelConfirm()
+        }
+    }
+
+    /// Confirm: restarts or stops the service that asked, as asked.
+    public func confirm(_ id: ServiceDefinition.ID) {
+        guard let pending = pendingConfirm, pending.id == id else { return }
+        cancelConfirm()
+        switch pending.action {
+        case .restart: restart(id)
+        case .stop: stop(id)
+        }
+    }
+
+    /// The row goes back to Restart and stop, and nothing happens.
+    public func cancelConfirm() {
+        pendingConfirm = nil
+        confirmEnd?.cancel()
+        confirmEnd = nil
+    }
+
+    /// A question ends at once when the run it asked about ends: the service exited, failed,
+    /// was stopped or removed, or another process took its place (an automatic restart, a
+    /// start after the shell's environment was read). So it can't come back after the next
+    /// start. Every change of `runtime` and `waitingForEnvironment` checks it.
+    private func endStaleConfirm() {
+        guard let pending = pendingConfirm else { return }
+        if !isActive(pending.id) || state(pending.id).pid != confirmPID { cancelConfirm() }
+    }
+
+    /// Restart does something: anything active but waiting for the shell's environment, where
+    /// the service is already about to start.
+    func canRestart(_ id: ServiceDefinition.ID) -> Bool {
+        isActive(id) && !isWaitingForEnvironment(id)
     }
 
     /// Quitting: sends SIGTERM to every service, waits until they have all exited or 3 s have
@@ -912,6 +979,19 @@ public final class ServiceStore {
                 attempt: 2, at: now.addingTimeInterval(5), lastExit: 128 + SIGTERM)
             runtime["preview.worker"] = .failed(
                 exitCode: 1, at: now.addingTimeInterval(-60), gaveUpSince: now.addingTimeInterval(-140))
+        }
+
+        /// For SwiftUI previews, after `showPreviewFlags()`: the web server's log open, with web
+        /// addresses in it.
+        public func showPreviewLog() {
+            for line in [
+                "$ npm run dev", "starting…", "ready in 412 ms",
+                "Local:   http://localhost:3000/", "Open: http://127.0.0.1:8888/?token=abc123.",
+                "docs (see https://example.com/guide) for more",
+            ] {
+                log("preview.web", line)
+            }
+            openLogs = "preview.web"
         }
     }
 #endif

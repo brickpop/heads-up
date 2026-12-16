@@ -574,7 +574,7 @@ public final class ChatStore: HUDChat {
     /// reply can't put an escape sequence on the clipboard for a terminal to run.
     private func copy(_ text: String) {
         pasteboard.copy(stripControls(text))
-        toaster?.toast(Strings.Chat.copied)
+        toaster?.toast(Strings.HUD.copied)
     }
 }
 

@@ -47,6 +47,8 @@ enum Symbols {
     static let snooze = "bell"
     /// The break prompt's Length group: an hourglass, since the timer is the Focus tab's icon.
     static let breakLength = "hourglass"
+    /// The stop part of a service row's Restart | ■ control.
+    static let serviceStop = "stop.fill"
     /// The Logs toggle on a service row.
     static let logs = "list.bullet"
     /// The status dot of a failed service: red with a small ×.

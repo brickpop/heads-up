@@ -102,10 +102,18 @@ public struct ServicesScreen: Equatable, Sendable {
         public let accessibilityAction: String
     }
 
-    /// A row's button.
+    /// A row's button, 84 pt wide whatever it shows.
     public enum RowAction: Equatable, Sendable {
-        /// Start (.play, primary) or Stop (.stop): `toggleRun(_:)`.
-        case run(title: String, glyph: Glyph, isPrimary: Bool)
+        /// "Start" (primary): `ServiceStore.start(_:)`.
+        case start(title: String)
+        /// While it runs, starts or waits to restart: one split control, "Restart" and the stop
+        /// icon, whose tooltip is `stop`. Each asks first: `ServiceStore.askToConfirm(_:_:)`. The
+        /// labels are what VoiceOver reads: "Restart Web", "Stop Web". Restart is disabled
+        /// (`canRestart` false) while the service waits for the shell's environment.
+        case restartOrStop(restart: String, stop: String, restartLabel: String, stopLabel: String, canRestart: Bool)
+        /// After Restart or the stop icon: "Confirm" (destructive), `ServiceStore.confirm(_:)`.
+        /// VoiceOver reads `label`: "Confirm restart Web" or "Confirm stop Web".
+        case confirm(title: String, label: String)
         /// "Edit…" (secondary), for a service from services.json that breaks a rule and can't
         /// start: `AppModel.editService(_:)`.
         case edit(title: String)
@@ -119,13 +127,14 @@ public struct ServicesScreen: Equatable, Sendable {
         public let clear: String
     }
 
-    /// One log line: the time in --ink-3, then the text.
+    /// One log line: the time in --ink-3, then the text, with its web addresses as links.
     public struct LogLineScreen: Equatable, Sendable, Identifiable {
         /// The line's number in the log, which stays the same as older lines drop off.
         public let id: Int
         /// "14:03:27"
         public let time: String
-        public let text: String
+        /// The text, cut into plain runs and web addresses when the line arrived.
+        public let parts: [LogPart]
     }
 }
 
@@ -149,17 +158,24 @@ extension ServiceStore {
             rows: definitions.map { row($0, now: now, timeZone: timeZone) })
     }
 
-    /// A row's button: Stop while it runs, whatever its definition says, so Stop never goes;
-    /// otherwise Start, or Edit… when it can't start.
-    static func action(isLive: Bool, canStart: Bool) -> ServicesScreen.RowAction {
-        if isLive { return .run(title: Strings.Services.stopVerb, glyph: .stop, isPrimary: false) }
+    /// A row's button: Restart and stop while it is active, whatever its definition says, so
+    /// stopping is always there, and Confirm once one of them was clicked; otherwise Start, or
+    /// Edit… when it can't start.
+    static func action(
+        name: String, isActive: Bool, canRestart: Bool, confirming: PendingConfirm.Action?, canStart: Bool
+    ) -> ServicesScreen.RowAction {
+        if isActive, let confirming {
+            return .confirm(
+                title: Strings.Services.confirmVerb, label: Strings.Services.confirmAction(confirming, name: name))
+        }
+        if isActive {
+            return .restartOrStop(
+                restart: Strings.Services.restartVerb, stop: Strings.Services.stopVerb,
+                restartLabel: Strings.Services.restartAction(name), stopLabel: Strings.Services.stopAction(name),
+                canRestart: canRestart)
+        }
         if !canStart { return .edit(title: Strings.Services.edit) }
-        return .run(title: Strings.Services.startVerb, glyph: .play, isPrimary: true)
-    }
-
-    /// The row's Start / Stop button: one intent for either.
-    public func toggleRun(_ id: ServiceDefinition.ID) {
-        if state(id).isLive || isWaitingForEnvironment(id) || isWaitingToRestart(id) { stop(id) } else { start(id) }
+        return .start(title: Strings.Services.startVerb)
     }
 
     private func row(_ definition: ServiceDefinition, now: Date, timeZone: TimeZone) -> ServicesScreen.Row {
@@ -213,7 +229,7 @@ extension ServiceStore {
         let logsOpen = openLogs == definition.id
         let lines = logLines(definition.id).map { line in
             ServicesScreen.LogLineScreen(
-                id: line.id, time: LogRing.time(line.time, timeZone: timeZone), text: line.text)
+                id: line.id, time: LogRing.time(line.time, timeZone: timeZone), parts: line.parts)
         }
         let isAway = away.contains(definition.id)
         return ServicesScreen.Row(
@@ -225,7 +241,9 @@ extension ServiceStore {
             keepAwakeAway: isAway,
             logsOpen: logsOpen, logsWarning: silent && state.isLive,
             action: Self.action(
-                isLive: state.isLive || waiting || isWaitingToRestart(definition.id), canStart: problem == nil),
+                name: definition.name, isActive: isActive(definition.id), canRestart: canRestart(definition.id),
+                confirming: pendingConfirm?.id == definition.id ? pendingConfirm?.action : nil,
+                canStart: problem == nil),
             accessibilityLabel: Strings.Services.rowAccessibility(
                 name: definition.name, status: status, keepsAwake: definition.keepAwake != .off,
                 awake: awake[definition.id], limit: definition.keepAwake, away: isAway,
