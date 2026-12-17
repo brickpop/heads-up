@@ -522,24 +522,46 @@ private final class ServicesHarness {
         #expect(row.accessibilityLabel == "Web dev server, failed")
     }
 
-    @Test func theDrawerShowsTimedLinesOrItsEmptyText() async throws {
+    @Test func theDrawerShowsTimedLines() async throws {
         let h = try ServicesHarness()
         let id = h.add()
-        h.services.toggleLogs(id)
-        #expect(
-            h.services.screen(at: h.clock.now).rows[0].log?.emptyText
-                == "No output yet. Start the service to see its logs.")
         h.services.start(id)
+        h.services.toggleLogs(id)
         let utc = try #require(TimeZone(identifier: "UTC"))
         let log = try #require(h.services.screen(at: h.clock.now, timeZone: utc).rows[0].log)
         #expect(log.lines.map(\.parts) == [[.text("$ npm run dev")], [.text("starting…")]])
         #expect(log.lines.map(\.id) == [0, 1])
         #expect(log.lines[0].time == LogRing.time(h.clock.now, timeZone: utc) && log.lines[0].time.count == 8)
-        #expect(log.emptyText == nil && log.clear == "Clear")
-        h.services.clearLogs(id)
-        #expect(h.services.screen(at: h.clock.now).rows[0].log?.lines.isEmpty == true)
+        #expect(log.clear == "Clear")
         h.services.toggleLogs(id)
         #expect(h.services.screen(at: h.clock.now).rows[0].log == nil)
+    }
+
+    @Test func theLogsToggleShowsOnlyWhileTheLogHasLines() async throws {
+        let h = try ServicesHarness()
+        let id = h.add()
+        var row = h.services.screen(at: h.clock.now).rows[0]
+        #expect(!row.hasLogs && !row.logsOpen && row.log == nil)
+        // A toggle that isn't there can't open an empty drawer.
+        h.services.toggleLogs(id)
+        #expect(h.services.screen(at: h.clock.now).rows[0].log == nil)
+
+        h.services.start(id)
+        h.services.toggleLogs(id)
+        row = h.services.screen(at: h.clock.now).rows[0]
+        #expect(row.hasLogs && row.logsOpen && row.log != nil)
+
+        // Clear empties the log, closes the drawer and hides the toggle, even while it runs.
+        h.services.clearLogs(id)
+        row = h.services.screen(at: h.clock.now).rows[0]
+        #expect(!row.hasLogs && !row.logsOpen && row.log == nil && h.services.state(id).isLive)
+
+        // The next line brings the toggle back, closed, in any state: here, stopped.
+        h.services.stop(id)
+        h.launcher.finish(h.pid(id), .signal(SIGTERM))
+        await h.settle()
+        row = h.services.screen(at: h.clock.now).rows[0]
+        #expect(row.status == .stopped && row.hasLogs && !row.logsOpen)
     }
 
     @Test func theIsolationNoticeShowsUntilDismissed() throws {
@@ -1077,9 +1099,9 @@ private final class ServicesHarness {
     @Test func theDrawerUsesTheLinesOwnIds() async throws {
         let h = try ServicesHarness()
         let id = h.add()
-        h.services.toggleLogs(id)
         h.services.start(id)  // "$ npm run dev" is 0, "starting…" is 1
         h.services.clearLogs(id)
+        // Failing to start opens the drawer by itself.
         h.launcher.finish(h.pid(id), .code(1))
         await h.settle()
         let log = try #require(h.services.screen(at: h.clock.now).rows[0].log)
@@ -1341,7 +1363,7 @@ private final class ServicesHarness {
 @Suite struct ServiceLogURLTests {
     typealias Part = LogPart
 
-    private func url(_ address: String) -> Part { .url(address, label: "Copy \(address)") }
+    private func url(_ address: String) -> Part { .url(address) }
 
     @Test func anAddressInALineIsItsOwnPart() {
         let line = "Open: http://127.0.0.1:8888/?token=abc123"
@@ -1367,6 +1389,10 @@ private final class ServicesHarness {
         #expect(
             Part.split("url=\"http://a.test/q\" next") == [.text("url=\""), url("http://a.test/q"), .text("\" next")])
         #expect(Part.split("<http://a.test>") == [.text("<"), url("http://a.test"), .text(">")])
+        #expect(
+            Part.split("mirror: http://bücher.test/übersicht") == [
+                .text("mirror: "), url("http://bücher.test/übersicht"),
+            ])
         // Only "http://" is left once the sentence's punctuation goes: no address.
         #expect(Part.split("http://.") == [.text("http://.")])
         #expect(Part.split("see http://, then") == [.text("see http://, then")])

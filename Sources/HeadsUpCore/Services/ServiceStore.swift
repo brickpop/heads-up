@@ -350,13 +350,16 @@ public final class ServiceStore {
 
     // MARK: Logs
 
-    /// The Logs button: opens this service's drawer, or closes it. One drawer at a time.
+    /// The Logs toggle: opens this service's drawer, or closes it. One drawer at a time, and
+    /// only on a log with lines, as the toggle shows only then.
     public func toggleLogs(_ id: ServiceDefinition.ID) {
-        openLogs = openLogs == id ? nil : id
+        openLogs = openLogs == id || logLines(id).isEmpty ? nil : id
     }
 
+    /// Clear: the log empties and its drawer closes; the Logs toggle comes back with the next line.
     public func clearLogs(_ id: ServiceDefinition.ID) {
         logs[id]?.clear()
+        if openLogs == id { openLogs = nil }
     }
 
     /// The user opened the Services tab: a failure is seen, and the red dot goes.
@@ -987,7 +990,7 @@ public final class ServiceStore {
             for line in [
                 "$ npm run dev", "starting…", "ready in 412 ms",
                 "Local:   http://localhost:3000/", "Open: http://127.0.0.1:8888/?token=abc123.",
-                "docs (see https://example.com/guide) for more",
+                "docs (see https://example.com/guide) for more", "mirror: http://bücher.test/übersicht",
             ] {
                 log("preview.web", line)
             }

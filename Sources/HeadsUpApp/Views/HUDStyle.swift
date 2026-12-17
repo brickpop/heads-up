@@ -333,7 +333,8 @@ enum HUDStyle {
         static let rowGap: CGFloat = 12
         static let statusDotSize: CGFloat = 10
         /// The row's button's fixed width, whichever it shows: Start, Restart | ■, Confirm or Edit….
-        static let buttonWidth: CGFloat = 84
+        /// Room for "Restart" with the card padding, the divider and the square ■ part.
+        static let buttonWidth: CGFloat = 112
         static let warningDotSize: CGFloat = 6
         /// How far inside the Logs button's top-right corner the warning dot sits, clear of its radius.
         static let warningDotInset: CGFloat = 3
@@ -391,10 +392,6 @@ enum HUDStyle {
         static let iconSize: CGFloat = 12
         /// The icon of an icon-only button, which is `height` square.
         static let iconOnlySize: CGFloat = 13
-        /// The icon-only part of a split button; the title part takes the rest of its width.
-        static let splitIconWidth: CGFloat = 26
-        /// The titled part's side padding, smaller than `padding` so "Restart" fits in 84 pt.
-        static let splitPadding: CGFloat = 4
         /// The black laid over the accent of a primary button under the pointer, and pressed.
         static let primaryHover = 0.1
         static let primaryPressed = 0.2

@@ -113,6 +113,8 @@ private struct ServiceRowView: View {
     private let rowHovered = State<Bool>(initialValue: false)
     /// The pointer is over the `:port`, with the pointing hand pushed.
     private let portHovered = State<Bool>(initialValue: false)
+    /// The keyboard focus among the row's buttons.
+    @FocusState private var focused: RowFocus?
 
     var body: some View {
         let services = model.services
@@ -150,11 +152,20 @@ private struct ServiceRowView: View {
                     Spacer(minLength: HUDStyle.Services.rowGap)
                 }
                 .modifier(OpensInBrowser(link: row.link, hovering: rowHovered.projectedValue, open: openInBrowser))
-                LogsToggle(isOpen: row.logsOpen, warning: row.logsWarning) { services.toggleLogs(row.id) }
-                RowActionButton(model: model, id: row.id, action: row.action)
+                // Only while the log has lines; the row's button stays where it is either way.
+                if row.hasLogs {
+                    LogsToggle(isOpen: row.logsOpen, warning: row.logsWarning) { services.toggleLogs(row.id) }
+                }
+                RowActionButton(model: model, id: row.id, action: row.action, focus: $focused)
             }
             if let log = row.log {
-                LogDrawer(log: log, copy: model.copyLogURL) { services.clearLogs(row.id) }
+                LogDrawer(log: log, copy: model.copyLogURL, focus: $focused) {
+                    // The drawer and the Logs toggle go with the lines: a keyboard Clear leaves the
+                    // focus on the row's button rather than nowhere. A click moves no focus.
+                    let fromKeyboard = focused == .clear
+                    services.clearLogs(row.id)
+                    if fromKeyboard { focused = RowFocus.button(for: row.action) }
+                }
             }
         }
         .padding(HUDStyle.Services.rowPadding)
@@ -258,8 +269,8 @@ private struct ServiceFlags: View {
     }
 }
 
-/// The row's button, 84 pt wide whatever it shows, so the row never shifts: Start (primary);
-/// Restart | ■ while the service is active, outlined in `warn`; Confirm (destructive) after either;
+/// The row's button, the same width whatever it shows, so the row never shifts: Start (primary);
+/// Restart | ■ (secondary) while the service is active; Confirm (warning) after either;
 /// or Edit… (secondary) for a hand-edited service that breaks a rule and can't start, whose
 /// meta says why.
 ///
@@ -270,14 +281,15 @@ private struct RowActionButton: View {
     let model: AppModel
     let id: ServiceDefinition.ID
     let action: ServicesScreen.RowAction
+    let focus: FocusState<RowFocus?>.Binding
 
-    private enum Part: Hashable {
-        case start, restart, stop, confirm
-    }
-
-    @FocusState private var focused: Part?
     /// The part the keyboard asked from, while Confirm shows.
-    private let askedFrom = State<Part?>(initialValue: nil)
+    private let askedFrom = State<RowFocus?>(initialValue: nil)
+
+    private var focused: RowFocus? {
+        get { focus.wrappedValue }
+        nonmutating set { focus.wrappedValue = newValue }
+    }
 
     var body: some View {
         let services = model.services
@@ -290,22 +302,22 @@ private struct RowActionButton: View {
                     Label(title, systemImage: Glyph.play.symbolName).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.hud(.primary))
-                .focused($focused, equals: .start)
+                .focused(focus, equals: .start)
             case .restartOrStop(let restart, let stop, let restartLabel, let stopLabel, let canRestart):
                 SplitButton(
                     title: restart, titleLabel: restartLabel, titleAction: { services.askToConfirm(.restart, id) },
                     titleEnabled: canRestart, icon: Symbols.serviceStop, iconLabel: stopLabel, iconHelp: stop,
-                    iconAction: { services.askToConfirm(.stop, id) }, outline: HUDStyle.Colors.warn,
-                    focus: $focused, titleFocus: .restart, iconFocus: .stop)
+                    iconAction: { services.askToConfirm(.stop, id) },
+                    focus: focus, titleFocus: .restart, iconFocus: .stop)
             case .confirm(let title, let label):
                 Button {
                     services.confirm(id)
                 } label: {
                     Text(title).frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.hud(.destructive))
+                .buttonStyle(.hud(.warning))
                 .accessibilityLabel(label)
-                .focused($focused, equals: .confirm)
+                .focused(focus, equals: .confirm)
             case .edit(let title):
                 Button {
                     model.editService(id)
@@ -313,6 +325,7 @@ private struct RowActionButton: View {
                     Text(title).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.hud(.secondary))
+                .focused(focus, equals: .edit)
             }
         }
         .frame(width: HUDStyle.Services.buttonWidth)
@@ -337,6 +350,21 @@ private struct RowActionButton: View {
             }
         default:
             break
+        }
+    }
+}
+
+/// What has the keyboard focus in a service row: a part of its button, or the log's Clear.
+private enum RowFocus: Hashable {
+    case start, restart, stop, confirm, edit, clear
+
+    /// The part of the row's button that takes the focus when it has to land on the button.
+    static func button(for action: ServicesScreen.RowAction) -> RowFocus {
+        switch action {
+        case .start: .start
+        case .restartOrStop(_, _, _, _, let canRestart): canRestart ? .restart : .stop
+        case .confirm: .confirm
+        case .edit: .edit
         }
     }
 }
@@ -372,8 +400,8 @@ private struct ServiceChip: View {
     }
 }
 
-/// The Logs toggle: an icon-only card button with the list icon, on while the drawer is
-/// open, with a --warn dot while the service's port stays silent.
+/// The Logs toggle: an icon-only card button with a chevron, down while the drawer is closed
+/// and up (and on) while it is open, with a --warn dot while the service's port stays silent.
 private struct LogsToggle: View {
     let isOpen: Bool
     let warning: Bool
@@ -381,7 +409,7 @@ private struct LogsToggle: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { isOpen }, set: { _ in toggle() })) {
-            Label(Strings.Services.logs, systemImage: Symbols.logs)
+            Label(Strings.Services.logs, systemImage: isOpen ? Symbols.chevronUp : Symbols.chevronDown)
         }
         // A button-style toggle draws with the button style, and VoiceOver still reads it as a
         // toggle button, on or off.
@@ -400,41 +428,20 @@ private struct LogsToggle: View {
     }
 }
 
-/// The log drawer: 180 pt of mono lines on the code background, newest at the bottom, with
-/// Clear at the bottom right. The text is selectable; a web address in it shows as a link, and a
-/// click copies it (`copy`) rather than opening it.
+/// The log drawer: 180 pt of log lines on the code background, newest at the bottom, with
+/// Clear at the bottom right. A click on a web address copies it (`copy`); nothing opens.
 private struct LogDrawer: View {
     let log: ServicesScreen.Log
     let copy: @MainActor (String) -> Void
+    let focus: FocusState<RowFocus?>.Binding
     let clear: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: HUDStyle.Services.logLineSpacing) {
-                        if let empty = log.emptyText {
-                            Text(empty).foregroundStyle(.secondary)
-                        }
-                        ForEach(log.lines, id: \.id) { line in
-                            HStack(alignment: .firstTextBaseline, spacing: HUDStyle.Services.logTimeGap) {
-                                Text(line.time).foregroundStyle(.tertiary)
-                                LogLineText(parts: line.parts, copy: copy)
-                            }
-                            .id(line.id)
-                        }
-                    }
-                    .font(.system(size: HUDStyle.Services.logFontSize).monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .defaultScrollAnchor(.bottom)
-                .onChange(of: log.lines.last?.id) { _, last in
-                    if let last { proxy.scrollTo(last, anchor: .bottom) }
-                }
-            }
+            LogTextView(lines: log.lines, copy: copy)
             Button(log.clear, action: clear)
                 .buttonStyle(.ghost)
+                .focused(focus, equals: .clear)
         }
         .padding(HUDStyle.Services.drawerPadding)
         .frame(height: HUDStyle.Services.drawerHeight)
@@ -442,66 +449,6 @@ private struct LogDrawer: View {
             HUDStyle.Colors.codeBackground, in: RoundedRectangle(cornerRadius: HUDStyle.Services.drawerCornerRadius)
         )
         .padding(.leading, HUDStyle.Services.drawerLeading - HUDStyle.Services.rowPadding)
-    }
-}
-
-/// A log line's text, as one selectable Text. Each web address is a link in the accent colour,
-/// with the pointing hand over it. A link carries no real URL here: each gets an internal
-/// `headsup-copy:<n>` address, and a click comes back to `copy` with the address, so nothing
-/// opens (as `InlineTextView` does for chat links). VoiceOver reads the line, then a button for
-/// each address: "Copy http://localhost:8888/".
-private struct LogLineText: View {
-    let parts: [LogPart]
-    let copy: @MainActor (String) -> Void
-
-    var body: some View {
-        let (text, urls) = Self.build(parts)
-        if urls.isEmpty {
-            Text(text)
-        } else {
-            Text(text)
-                .environment(
-                    \.openURL,
-                    OpenURLAction { url in
-                        guard url.scheme == Self.scheme,
-                            let index = Int(url.absoluteString.dropFirst(Self.scheme.count + 1)),
-                            urls.indices.contains(index)
-                        else { return .discarded }
-                        copy(urls[index].address)
-                        return .handled
-                    }
-                )
-                .accessibilityChildren {
-                    Text(text)
-                    ForEach(Array(urls.enumerated()), id: \.offset) { _, url in
-                        Button(url.label) { copy(url.address) }
-                    }
-                }
-        }
-    }
-
-    private static let scheme = "headsup-copy"
-
-    /// The attributed line, and its addresses with their VoiceOver labels, in the order their
-    /// internal addresses number them.
-    private static func build(_ parts: [LogPart]) -> (
-        AttributedString, [(address: String, label: String)]
-    ) {
-        var text = AttributedString()
-        var urls: [(address: String, label: String)] = []
-        for part in parts {
-            switch part {
-            case .text(let plain):
-                text += AttributedString(plain)
-            case .url(let address, let label):
-                var piece = AttributedString(address)
-                piece.link = URL(string: "\(scheme):\(urls.count)")
-                piece.foregroundColor = .accentColor
-                urls.append((address, label))
-                text += piece
-            }
-        }
-        return (text, urls)
     }
 }
 

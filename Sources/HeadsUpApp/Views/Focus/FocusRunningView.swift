@@ -42,7 +42,7 @@ struct FocusRunningView: View {
     private static func kind(_ action: FocusScreen.RunAction) -> HUDButtonStyle.Kind {
         switch action {
         case .stopNow: .destructive
-        case .takeBreak, .skipBreak: .breakSecondary
+        case .takeBreak, .skipBreak: .warning
         }
     }
 }

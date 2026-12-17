@@ -76,6 +76,10 @@ public struct ServicesScreen: Equatable, Sendable {
         public let keepAwakeHelp: String
         /// It runs and the user has been away for its limit: the cup is tertiary until they're back.
         public let keepAwakeAway: Bool
+        /// The Logs toggle shows: the log has lines. A service never started, or just cleared, has
+        /// none until its next line.
+        public let hasLogs: Bool
+        /// The drawer is open (`log` is set).
         public let logsOpen: Bool
         /// A small --warn dot on the Logs toggle: running while its port is silent.
         public let logsWarning: Bool
@@ -102,7 +106,7 @@ public struct ServicesScreen: Equatable, Sendable {
         public let accessibilityAction: String
     }
 
-    /// A row's button, 84 pt wide whatever it shows.
+    /// A row's button, the same width whatever it shows.
     public enum RowAction: Equatable, Sendable {
         /// "Start" (primary): `ServiceStore.start(_:)`.
         case start(title: String)
@@ -111,7 +115,7 @@ public struct ServicesScreen: Equatable, Sendable {
         /// labels are what VoiceOver reads: "Restart Web", "Stop Web". Restart is disabled
         /// (`canRestart` false) while the service waits for the shell's environment.
         case restartOrStop(restart: String, stop: String, restartLabel: String, stopLabel: String, canRestart: Bool)
-        /// After Restart or the stop icon: "Confirm" (destructive), `ServiceStore.confirm(_:)`.
+        /// After Restart or the stop icon: "Confirm" (warning), `ServiceStore.confirm(_:)`.
         /// VoiceOver reads `label`: "Confirm restart Web" or "Confirm stop Web".
         case confirm(title: String, label: String)
         /// "Edit…" (secondary), for a service from services.json that breaks a rule and can't
@@ -120,10 +124,8 @@ public struct ServicesScreen: Equatable, Sendable {
     }
 
     public struct Log: Equatable, Sendable {
-        /// Oldest first.
+        /// Oldest first; never empty, since the drawer opens only on a log with lines.
         public let lines: [LogLineScreen]
-        /// "No output yet. Start the service to see its logs.", when there are no lines.
-        public let emptyText: String?
         public let clear: String
     }
 
@@ -226,11 +228,8 @@ extension ServiceStore {
             meta = Strings.Services.cantStart(problem)
             metaStyle = .warn
         }
-        let logsOpen = openLogs == definition.id
-        let lines = logLines(definition.id).map { line in
-            ServicesScreen.LogLineScreen(
-                id: line.id, time: LogRing.time(line.time, timeZone: timeZone), parts: line.parts)
-        }
+        let logLines = logLines(definition.id)
+        let logsOpen = openLogs == definition.id && !logLines.isEmpty
         let isAway = away.contains(definition.id)
         return ServicesScreen.Row(
             id: definition.id, name: definition.name, status: status, meta: meta, metaStyle: metaStyle,
@@ -239,7 +238,7 @@ extension ServiceStore {
             keepAwakeHelp: Strings.Services.keepAwakeTooltip(
                 awake[definition.id], limit: definition.keepAwake, away: isAway),
             keepAwakeAway: isAway,
-            logsOpen: logsOpen, logsWarning: silent && state.isLive,
+            hasLogs: !logLines.isEmpty, logsOpen: logsOpen, logsWarning: silent && state.isLive,
             action: Self.action(
                 name: definition.name, isActive: isActive(definition.id), canRestart: canRestart(definition.id),
                 confirming: pendingConfirm?.id == definition.id ? pendingConfirm?.action : nil,
@@ -256,7 +255,10 @@ extension ServiceStore {
             },
             log: logsOpen
                 ? ServicesScreen.Log(
-                    lines: lines, emptyText: lines.isEmpty ? Strings.Services.noOutput : nil,
+                    lines: logLines.map { line in
+                        ServicesScreen.LogLineScreen(
+                            id: line.id, time: LogRing.time(line.time, timeZone: timeZone), parts: line.parts)
+                    },
                     clear: Strings.Services.clear) : nil)
     }
 }

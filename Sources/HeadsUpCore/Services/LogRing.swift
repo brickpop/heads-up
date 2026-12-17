@@ -23,8 +23,7 @@ public struct LogLine: Equatable, Sendable {
 /// (`AppModel.copyLogURL(_:)`). Nothing in a log opens or loads.
 public enum LogPart: Equatable, Sendable {
     case text(String)
-    /// The address, and what VoiceOver reads for its button: "Copy http://localhost:8888/".
-    case url(String, label: String)
+    case url(String)
 
     /// `text` cut at each http(s) address. An address ends at a space, a control character,
     /// a quote or an angle bracket; punctuation at its end (".", ",", or ")" with no "(" in
@@ -47,7 +46,7 @@ public enum LogPart: Equatable, Sendable {
             if url.hasSuffix("://") {
                 appendText(url)
             } else {
-                parts.append(.url(String(url), label: Strings.Services.copyURL(String(url))))
+                parts.append(.url(String(url)))
             }
             rest = rest[url.endIndex...]
         }

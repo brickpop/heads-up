@@ -128,3 +128,45 @@ import Testing
         #expect(LogRing.format(line, timeZone: TimeZone(identifier: "UTC")!) == "14:03:07  ready")
     }
 }
+
+/// How the log drawer gets from the lines it shows to the log's: drop, append, or start over.
+@Suite struct LogViewPlanTests {
+    /// Lines 3, 4 and 5 on screen: 10 characters each, the last without its line break.
+    private let shown = [
+        LogViewPlan.Shown(id: 3, length: 10), LogViewPlan.Shown(id: 4, length: 10), LogViewPlan.Shown(id: 5, length: 9),
+    ]
+
+    private func plan(_ lines: [Int], shown: [LogViewPlan.Shown]? = nil) -> LogViewPlan {
+        LogViewPlan.plan(shown: shown ?? self.shown, lines: lines)
+    }
+
+    @Test func newLinesAreAppended() {
+        #expect(plan([3, 4, 5, 6, 7]) == LogViewPlan(startOver: false, dropLines: 0, dropCharacters: 0, appendFrom: 3))
+    }
+
+    @Test func nothingNewChangesNothing() {
+        #expect(plan([3, 4, 5]) == LogViewPlan(startOver: false, dropLines: 0, dropCharacters: 0, appendFrom: 3))
+    }
+
+    @Test func linesTheLogTrimmedAreDroppedWithTheirCharacters() {
+        #expect(plan([5, 6]) == LogViewPlan(startOver: false, dropLines: 2, dropCharacters: 20, appendFrom: 1))
+    }
+
+    @Test func onceTheLastShownLineIsGoneItStartsOver() {
+        #expect(plan([6, 7]) == LogViewPlan(startOver: true, dropLines: 0, dropCharacters: 0, appendFrom: 0))
+    }
+
+    @Test func aGapAfterAClearStartsOver() {
+        // Cleared after line 5; lines 8 and 9 came since. Nothing on screen is in the log.
+        #expect(plan([8, 9]) == LogViewPlan(startOver: true, dropLines: 0, dropCharacters: 0, appendFrom: 0))
+        // The view's lines must be the start of the log's, not just share its first line.
+        #expect(plan([3, 9]).startOver)
+    }
+
+    @Test func emptyOnEitherSide() {
+        #expect(plan([]) == LogViewPlan(startOver: true, dropLines: 0, dropCharacters: 0, appendFrom: 0))
+        #expect(
+            plan([1, 2], shown: []) == LogViewPlan(startOver: false, dropLines: 0, dropCharacters: 0, appendFrom: 0))
+        #expect(plan([], shown: []) == LogViewPlan(startOver: false, dropLines: 0, dropCharacters: 0, appendFrom: 0))
+    }
+}

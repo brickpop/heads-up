@@ -719,7 +719,6 @@ public enum Strings {
         public static let addService = "Add a service…"
         /// The header's button, and the button of a row that can't start.
         public static let edit = "Edit…"
-        public static let noOutput = "No output yet. Start the service to see its logs."
         /// Each row's Logs toggle.
         public static let logs = "Logs"
         /// The Logs toggle's tooltip: it shows the label only as an icon.
@@ -866,8 +865,8 @@ public enum Strings {
             case .stop: "Confirm stop \(name)"
             }
         }
-        /// What VoiceOver reads for a web address in a log.
-        public static func copyURL(_ url: String) -> String { "Copy \(url)" }
+        /// The log's context menu, over a web address: it copies the address.
+        public static let copyLink = "Copy Link"
         /// A suggested action that no longer applies (Yuki, slice 11).
         public static func alreadyRunning(_ name: String) -> String { "\(name) is already running" }
         public static func notRunning(_ name: String) -> String { "\(name) isn't running" }

@@ -49,8 +49,6 @@ enum Symbols {
     static let breakLength = "hourglass"
     /// The stop part of a service row's Restart | ■ control.
     static let serviceStop = "stop.fill"
-    /// The Logs toggle on a service row.
-    static let logs = "list.bullet"
     /// The status dot of a failed service: red with a small ×.
     static let failedDot = "xmark.circle.fill"
     /// The badge on the Caffeine chip while paused on battery.
@@ -63,8 +61,10 @@ enum Symbols {
     static let minus = "minus"
     /// The terminal pill on a command row: it opens in another app.
     static let externalLink = "arrow.up.right.square"
-    /// The chevron on the model chip.
+    /// The chevron on the model chip, and the Logs toggle on a service row: down while the log
+    /// is closed, up while it's open.
     static let chevronDown = "chevron.down"
+    static let chevronUp = "chevron.up"
     /// The check on the active model.
     static let check = "checkmark"
     /// The default-endpoint radio, off and on.

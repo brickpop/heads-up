@@ -83,8 +83,9 @@ struct HUDButtonStyle: ButtonStyle {
         case secondary
         /// As secondary, with a red title, icon and outline: Stop now. Never a red fill.
         case destructive
-        /// As secondary, with a `warn` title, icon and outline: Take a break and Skip break.
-        case breakSecondary
+        /// As secondary, with a `warn` title, icon and outline: Take a break, Skip break, and a
+        /// service row's Confirm.
+        case warning
         /// A 28 pt square with the icon only; `isOn` for a toggle, which then shows `--raise2`.
         case iconOnly(isOn: Bool = false)
     }
@@ -176,16 +177,16 @@ private struct CardButtonBody: View {
         case .breakStart: AnyShapeStyle(HUDStyle.Colors.onAmber(contrast))
         case .secondary: AnyShapeStyle(.primary)
         case .destructive: AnyShapeStyle(HUDStyle.Colors.alertText)
-        case .breakSecondary: AnyShapeStyle(HUDStyle.Colors.warn)
+        case .warning: AnyShapeStyle(HUDStyle.Colors.warn)
         case .iconOnly(let isOn): isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)
         }
     }
 
-    /// The hairline of an unfilled button: in the title's colour for destructive and break buttons.
+    /// The hairline of an unfilled button: in the title's colour for destructive and warning buttons.
     private var outline: Color {
         switch kind {
         case .destructive: HUDStyle.Colors.alertText
-        case .breakSecondary: HUDStyle.Colors.warn
+        case .warning: HUDStyle.Colors.warn
         default: HUDStyle.Colors.line
         }
     }
@@ -219,8 +220,8 @@ private struct CardButtonLabelStyle: LabelStyle {
 }
 
 /// Two buttons in one card-style frame (28 pt, radius 8, `--raise`): a titled part, then an
-/// icon-only part after a divider. Each part takes its own hover and pressed fill. The outline
-/// and divider are `outline`: a service row's Restart | ■ uses `warn` to say the service is live.
+/// icon-only part after a divider, as wide as an icon-only button. Each part takes its own hover
+/// and pressed fill.
 /// Each part is focused as `titleFocus` or `iconFocus` in `focus`, so its owner can move the
 /// keyboard focus to and from it.
 struct SplitButton<Focus: Hashable>: View {
@@ -235,7 +236,6 @@ struct SplitButton<Focus: Hashable>: View {
     let iconLabel: String
     let iconHelp: String
     let iconAction: @MainActor () -> Void
-    var outline = HUDStyle.Colors.line
     let focus: FocusState<Focus?>.Binding
     let titleFocus: Focus
     let iconFocus: Focus
@@ -250,18 +250,18 @@ struct SplitButton<Focus: Hashable>: View {
                 Text(title)
                     .font(.system(size: HUDStyle.CardButton.fontSize, weight: .medium))
                     .lineLimit(1)
-                    .padding(.horizontal, HUDStyle.CardButton.splitPadding)
+                    .padding(.horizontal, HUDStyle.CardButton.padding)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .accessibilityLabel(titleLabel)
             .disabled(!titleEnabled)
             .opacity(titleEnabled ? 1 : HUDStyle.Chat.unarmedOpacity)
             .focused(focus, equals: titleFocus)
-            outline.frame(width: lineWidth).accessibilityHidden(true)
+            HUDStyle.Colors.line.frame(width: lineWidth).accessibilityHidden(true)
             Button(action: iconAction) {
                 Image(systemName: icon)
                     .font(.system(size: HUDStyle.CardButton.iconSize, weight: .medium))
-                    .frame(width: HUDStyle.CardButton.splitIconWidth)
+                    .frame(width: HUDStyle.CardButton.height)
                     .frame(maxHeight: .infinity)
             }
             .accessibilityLabel(iconLabel)
@@ -273,7 +273,7 @@ struct SplitButton<Focus: Hashable>: View {
         .frame(height: HUDStyle.CardButton.height)
         .background(HUDStyle.Colors.raise, in: shape)
         .clipShape(shape)
-        .overlay(shape.strokeBorder(outline, lineWidth: lineWidth))
+        .overlay(shape.strokeBorder(HUDStyle.Colors.line, lineWidth: lineWidth))
     }
 
     private var shape: RoundedRectangle {
