@@ -59,7 +59,7 @@ struct LogTextView: NSViewRepresentable {
         context.coordinator.text = text
         context.coordinator.show(lines)
         // A drawer opens on its newest lines, once SwiftUI has given it its size.
-        DispatchQueue.main.async { [weak text] in text?.scrollToEndOfDocument(nil) }
+        Task { @MainActor [weak text] in text?.scrollToEndOfDocument(nil) }
         return scroll
     }
 
