@@ -210,7 +210,7 @@ struct LogTextView: NSViewRepresentable {
                 switch part {
                 case .text(let plain):
                     result.append(NSAttributedString(string: plain, attributes: textAttributes))
-                case .url(let address, _):
+                case .url(let address):
                     var attributes = textAttributes
                     attributes[.link] = link(address)
                     result.append(NSAttributedString(string: address, attributes: attributes))
