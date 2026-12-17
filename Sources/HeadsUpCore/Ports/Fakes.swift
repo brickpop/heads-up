@@ -63,6 +63,8 @@ import Foundation
         public private(set) var isVisible = false
         public private(set) var isKey = false
         public private(set) var showCount = 0
+        /// Under a permission prompt rather than on top of other windows.
+        public private(set) var isUnderPermissionPrompt = false
         /// Set it to report key changes to this store, as the real panel does.
         public weak var hud: HUDStore?
 
@@ -83,6 +85,10 @@ import Foundation
                 isKey = false
                 hud?.didResignKey()
             }
+        }
+
+        public func setUnderPermissionPrompt(_ under: Bool) {
+            isUnderPermissionPrompt = under
         }
 
         /// The user clicked another app's window.

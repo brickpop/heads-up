@@ -71,14 +71,20 @@ public final class HUDStore: Navigator, Toaster {
     public private(set) var settingsSection: SettingsSection = .models
     /// Whether the wake shortcut registered, known once `registerHotkey()` ran at launch.
     public private(set) var hotkey: HotkeyStatus = .ok(.wakeDefault)
-    /// How many panels, alerts or permission prompts HeadsUp opened are showing.
+    /// How many panels or alerts HeadsUp opened are showing.
     /// While above zero, a click outside doesn't close the HUD.
     public private(set) var modalDepth = 0
+    /// The HUD sits under a macOS permission prompt that began while it was open, and a click
+    /// outside doesn't close it. Closing the HUD ends this, even if the prompt is never answered,
+    /// so the HUD opens on top again the next time.
+    public private(set) var isUnderPermissionPrompt = false
     /// The shortcut recorder is listening for keys.
     public private(set) var recording = false
     /// Why the last recorded shortcut wasn't taken, shown under the recorder in --danger.
     public private(set) var recorderProblem: String?
 
+    /// Permission requests that macOS hasn't answered yet.
+    private var pendingPermissionPrompts = 0
     private var toastText: String?
     private var toastWork: ScheduledWork?
     private var selectedIndex: Int?
@@ -198,6 +204,7 @@ public final class HUDStore: Navigator, Toaster {
         selectedIndex = nil
         modelMenuOpen = false
         notKeySinceAutoOpen = false
+        leavePermissionPrompt()
         window?.hide()
         onEvent?(.closed)
     }
@@ -226,12 +233,12 @@ public final class HUDStore: Navigator, Toaster {
         cancelRecording()
         isKey = false
         keySince = nil
-        if isOpen && settings.settings.general.closeOnClickOutside && modalDepth == 0 {
+        if isOpen && settings.settings.general.closeOnClickOutside && !isHeld {
             close()
         }
     }
 
-    /// HeadsUp is about to show a panel, alert or permission prompt over the HUD.
+    /// HeadsUp is about to show a panel or alert over the HUD.
     public func beginModal() {
         modalDepth += 1
     }
@@ -244,9 +251,38 @@ public final class HUDStore: Navigator, Toaster {
     /// (the keychain's prompt for a saved token): the HUD closes if it isn't key, click-away is
     /// on, and no other moment holds it.
     public func applyClickOutside() {
-        if isOpen && !isKey && settings.settings.general.closeOnClickOutside && modalDepth == 0 {
+        if isOpen && !isKey && settings.settings.general.closeOnClickOutside && !isHeld {
             close()
         }
+    }
+
+    /// A panel, alert or permission prompt keeps the HUD open.
+    private var isHeld: Bool { modalDepth > 0 || isUnderPermissionPrompt }
+
+    // MARK: Permission prompts
+
+    /// HeadsUp is about to ask macOS for a permission, which may show a prompt that waits for
+    /// the user. Call it only for prompts that show as a window and stay until answered: the HUD
+    /// moves under it, since another app's window can't be raised over the HUD.
+    public func permissionPromptBegan() {
+        pendingPermissionPrompts += 1
+        guard isOpen, !isUnderPermissionPrompt else { return }
+        isUnderPermissionPrompt = true
+        window?.setUnderPermissionPrompt(true)
+    }
+
+    /// macOS answered a request from `permissionPromptBegan()`. Once none is waiting, the HUD
+    /// goes back on top.
+    public func permissionPromptEnded() {
+        guard pendingPermissionPrompts > 0 else { return }
+        pendingPermissionPrompts -= 1
+        if pendingPermissionPrompts == 0 { leavePermissionPrompt() }
+    }
+
+    private func leavePermissionPrompt() {
+        guard isUnderPermissionPrompt else { return }
+        isUnderPermissionPrompt = false
+        window?.setUnderPermissionPrompt(false)
     }
 
     // MARK: Tabs and views

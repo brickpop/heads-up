@@ -150,18 +150,11 @@ final class HUDPanel: NSPanel, HUDWindow {
 
     // MARK: Permission prompts
 
-    /// macOS is asking the user for a permission. Its prompt is another process's window, which
-    /// can't be raised, so the HUD drops to the normal level under it, still in front of the
-    /// other apps' windows. It is held open meanwhile: a click on the prompt takes the keyboard.
-    func permissionPromptBegan() {
-        hud.beginModal()
-        level = .normal
-        if isVisible { orderFrontRegardless() }
-    }
-
-    func permissionPromptEnded() {
-        level = Self.hudLevel
-        hud.endModal()
+    /// While macOS shows a permission prompt, another process's window that can't be raised, the
+    /// HUD drops to the normal level under it, still in front of the other apps' windows.
+    func setUnderPermissionPrompt(_ under: Bool) {
+        level = under ? .normal : Self.hudLevel
+        if under && isVisible { orderFrontRegardless() }
     }
 
     // MARK: Size

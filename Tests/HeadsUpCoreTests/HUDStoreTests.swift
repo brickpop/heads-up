@@ -353,6 +353,94 @@ private struct Harness {
         #expect(h.hud.modalDepth == 0)
     }
 
+    // MARK: Permission prompts
+
+    @Test func aPermissionPromptPutsTheHUDUnderItAndHoldsItOpenUntilAnswered() {
+        let h = Harness()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        #expect(h.window.isUnderPermissionPrompt)
+        h.window.clickElsewhere()  // a click on the prompt
+        #expect(h.hud.isOpen)
+        h.hud.permissionPromptEnded()
+        #expect(!h.window.isUnderPermissionPrompt && !h.hud.isUnderPermissionPrompt)
+        h.window.show(makeKey: true)
+        h.window.clickElsewhere()
+        #expect(!h.hud.isOpen)
+    }
+
+    @Test func theHUDStaysUnderUntilTheLastOfTwoPromptsIsAnswered() {
+        let h = Harness()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        h.hud.permissionPromptBegan()
+        h.hud.permissionPromptEnded()
+        #expect(h.window.isUnderPermissionPrompt)
+        h.hud.permissionPromptEnded()
+        #expect(!h.window.isUnderPermissionPrompt)
+    }
+
+    @Test func closingTheHUDEndsAnUnansweredPromptsHold() {
+        let h = Harness()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        h.hud.close()
+        #expect(!h.window.isUnderPermissionPrompt && !h.hud.isUnderPermissionPrompt)
+        // Opened again while the prompt still waits: on top, and a click outside closes it.
+        h.hud.open()
+        #expect(!h.window.isUnderPermissionPrompt)
+        h.window.clickElsewhere()
+        #expect(!h.hud.isOpen)
+        // The answer, much later, changes nothing.
+        h.hud.permissionPromptEnded()
+        h.hud.open()
+        #expect(!h.window.isUnderPermissionPrompt)
+    }
+
+    @Test func aPromptThatBeganWhileClosedLeavesTheHUDOnTop() {
+        let h = Harness()
+        h.hud.permissionPromptBegan()
+        h.hud.open()
+        #expect(!h.window.isUnderPermissionPrompt)
+        h.window.clickElsewhere()
+        #expect(!h.hud.isOpen)
+    }
+
+    @Test func aNewPromptAfterAnUnansweredOneStillPutsTheHUDUnder() {
+        let h = Harness()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        h.hud.close()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        #expect(h.window.isUnderPermissionPrompt)
+        // The first prompt's late answer leaves the second one waiting.
+        h.hud.permissionPromptEnded()
+        #expect(h.window.isUnderPermissionPrompt)
+        h.hud.permissionPromptEnded()
+        #expect(!h.window.isUnderPermissionPrompt)
+    }
+
+    @Test func anAnswerWithoutARequestChangesNothing() {
+        let h = Harness()
+        h.hud.permissionPromptEnded()
+        h.hud.open()
+        h.hud.permissionPromptBegan()
+        #expect(h.window.isUnderPermissionPrompt)
+    }
+
+    @Test func aPromptDoesntTouchThePanelsAndAlertsHold() {
+        let h = Harness()
+        h.hud.open()
+        h.hud.beginModal()
+        h.hud.permissionPromptBegan()
+        h.hud.permissionPromptEnded()
+        #expect(h.hud.modalDepth == 1)
+        h.window.clickElsewhere()
+        #expect(h.hud.isOpen)
+        h.hud.endModal()
+    }
+
     @Test func anAutoOpenedHUDIsNotKeyAndStaysOpen() {
         let h = Harness()
         h.hud.open(tab: .focus, makeKey: false)

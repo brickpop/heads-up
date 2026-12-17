@@ -1,20 +1,13 @@
-/// The adapters that may make macOS ask the user for a permission (Calendar, Reminders,
-/// Automation, notifications) report it here, around the request call. While any request is
-/// pending, the HUD sits under the prompt and stays open (`HUDPanel.permissionPromptBegan`).
+import HeadsUpCore
+
+/// The adapters that may make macOS show a permission prompt window (Calendar, Reminders,
+/// Automation) report it here, around the request call. HUDStore decides what the HUD does
+/// meanwhile (`permissionPromptBegan()`).
 @MainActor
 final class PermissionPrompts {
     /// Set once the HUD exists; the adapters are made before it.
-    weak var panel: HUDPanel?
-    private var pending = 0
+    weak var hud: HUDStore?
 
-    func begin() {
-        pending += 1
-        if pending == 1 { panel?.permissionPromptBegan() }
-    }
-
-    func end() {
-        guard pending > 0 else { return }
-        pending -= 1
-        if pending == 0 { panel?.permissionPromptEnded() }
-    }
+    func begin() { hud?.permissionPromptBegan() }
+    func end() { hud?.permissionPromptEnded() }
 }

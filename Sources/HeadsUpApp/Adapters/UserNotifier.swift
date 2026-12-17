@@ -10,14 +10,9 @@ import UserNotifications
 final class UserNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     private let center = UNUserNotificationCenter.current()
     private var askedForAuthorization = false
-    private let prompts: PermissionPrompts
     private let onResponse: @MainActor (_ category: String, _ action: String?, _ requestID: String) -> Void
 
-    init(
-        prompts: PermissionPrompts,
-        onResponse: @escaping @MainActor (_ category: String, _ action: String?, _ requestID: String) -> Void
-    ) {
-        self.prompts = prompts
+    init(onResponse: @escaping @MainActor (_ category: String, _ action: String?, _ requestID: String) -> Void) {
         self.onResponse = onResponse
         super.init()
         center.delegate = self
@@ -36,11 +31,9 @@ final class UserNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
     func requestAuthorization() {
         guard !askedForAuthorization else { return }
         askedForAuthorization = true
-        // Answered at once if the user has decided before; otherwise after the prompt.
-        prompts.begin()
-        center.requestAuthorization(options: [.alert, .sound]) { [prompts] _, _ in
-            Task { @MainActor in prompts.end() }
-        }
+        // macOS asks with a banner, which the user may answer much later or never. The HUD
+        // doesn't wait for it: it stays on top and closes on a click outside as usual.
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
     func schedule(_ request: NotificationRequest) {

@@ -27,7 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The HUD gets out of the way of macOS permission prompts, once it exists.
         let prompts = PermissionPrompts()
         // Answers from Notification Center go to the model, once it exists.
-        let notifier = UserNotifier(prompts: prompts) { [weak self] category, action, requestID in
+        let notifier = UserNotifier { [weak self] category, action, requestID in
             self?.model?.handleNotification(category: category, action: action, requestID: requestID)
         }
         let eventKit = EventKitTools(prompts: prompts)
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let panel = HUDPanel(hud: model.hud, content: HUDRootView(model: model))
         model.hud.attach(window: panel)
-        prompts.panel = panel
+        prompts.hud = model.hud
         // VoiceOver users keep the HUD after a Focus start, until Esc.
         model.focus.isVoiceOverOn = { NSWorkspace.shared.isVoiceOverEnabled }
         self.panel = panel

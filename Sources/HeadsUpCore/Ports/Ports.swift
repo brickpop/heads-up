@@ -30,6 +30,8 @@ public protocol HUDWindow: AnyObject {
     /// without activating the app; without it, it shows over other windows and stays non-key.
     func show(makeKey: Bool)
     func hide()
+    /// Moves the HUD under a macOS permission prompt, or back on top of other windows.
+    func setUnderPermissionPrompt(_ under: Bool)
 }
 
 /// Registers the system-wide wake shortcut.

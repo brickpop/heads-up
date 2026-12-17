@@ -241,6 +241,26 @@ private final class ServicesHarness {
         #expect(next.notifier.authorizationRequests == 2)
     }
 
+    // The notifications request is a banner the user may never answer: the HUD keeps its level
+    // and its click-outside rule meanwhile.
+    @Test func anUnansweredNotificationsRequestLeavesTheHUDOnTopAndClosingOnAClickOutside() throws {
+        let h = try ServicesHarness()
+        let window = FakeHUDWindow()
+        window.hud = h.model.hud
+        h.model.hud.attach(window: window)
+        let id = h.add()
+        h.model.hud.open(tab: .services)
+        h.services.start(id)
+        #expect(h.notifier.authorizationRequests == 1)  // never answered
+        #expect(!window.isUnderPermissionPrompt && h.model.hud.modalDepth == 0)
+        window.clickElsewhere()
+        #expect(!h.model.hud.isOpen)
+        h.model.hud.open()
+        #expect(!window.isUnderPermissionPrompt)
+        window.clickElsewhere()
+        #expect(!h.model.hud.isOpen)
+    }
+
     @Test func theProbedPortMarksItRunning() async throws {
         let h = try ServicesHarness()
         let id = h.add()
