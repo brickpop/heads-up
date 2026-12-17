@@ -115,14 +115,16 @@ private func isGone(_ pid: Int32) -> Bool {
     @Test func noOtherFileDescriptorOfHeadsUpReachesTheService() async throws {
         // An open file in HeadsUp, standing for its SQLite database.
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("headsup-fd-\(UUID().uuidString)").path
-        let fd = open(path, O_RDWR | O_CREAT, 0o600)
-        defer {
-            close(fd)
-            unlink(path)
-        }
-        // ls lists /dev/fd: the descriptors the shell passed it, plus 3, which it reads /dev/fd
-        // with. Same on Linux and macOS.
-        try #require(fd > 3)
+        let opened = open(path, O_RDWR | O_CREAT, 0o600)
+        try #require(opened >= 0)
+        defer { unlink(path) }
+        // ls lists /dev/fd: the descriptors the shell passed it, plus the lowest free one (3),
+        // which it reads /dev/fd with. Same on Linux and macOS. Move the file to 10 or above, so
+        // ls's own descriptor can't hide or fake a leak, whatever numbers are free here.
+        let fd = fcntl(opened, F_DUPFD, 10)
+        close(opened)
+        try #require(fd >= 10)
+        defer { close(fd) }
         let (_, out) = try await run(plan("ls /dev/fd"))
         #expect(await waitUntil { out.exit != nil })
         let open = out.text.split(separator: "\n").compactMap { Int32($0) }
